@@ -117,8 +117,27 @@ is available only while that browser is running. The separate automation
 profile persists at `~/.local/state/chromium-agent`, including its logins.
 The dedicated profile follows [Chrome's remote debugging requirements](https://developer.chrome.com/blog/remote-debugging-port).
 
+The [Zed](https://zed.dev) editor is on the panel next to kitty, themed
+Catppuccin Macchiato with Catppuccin icons (`common/devbox/zed.nix`). Its
+Agent Panel runs Claude Code and Codex through the nixpkgs ACP adapters, using
+the same logins as the `claude` and `codex` CLIs; log in from a terminal
+first. Pi is available through the community `pi-acp` adapter, which Zed
+installs from its ACP registry, or run `pi`, `claude` or `codex` in a
+Terminal Thread or Zed's terminal. Commit links and permalinks for
+`git.realliance.net` open on the Forgejo instance.
+
+The VM borrows rowlett's RX 6600 for Vulkan through a virtio-gpu Venus device,
+so Zed renders on the GPU instead of llvmpipe; `vulkaninfo --summary` in the
+VM should list "Virtio-GPU Venus". OpenGL apps such as Firefox and Chromium
+still render in software. See the GPU section of `common/devbox/guest.nix`
+for the trade-offs.
+
 Apply host changes with `sudo nixos-rebuild switch --flake .#<host>`.
-Devbox is built as part of rowlett: rebuild rowlett, then run `devvm-update`
-there to restart the VM into its new configuration (ends running VM sessions).
+Devbox is built as part of rowlett. `sudo nixos-rebuild switch --flake .#rowlett`
+restarts a running devbox into its new configuration whenever the guest
+changed (ending its sessions); if the VM is off, `devvm-up` starts the new one.
+`devvm-update` only restarts it without a rebuild. Don't run it straight after
+a switch: a power-button press during boot is lost, and the stop then waits
+out its 10-minute timeout (`ssh dev@devbox sudo poweroff` unsticks it).
 Log back into RDP to pick up the desktop changes; open a new terminal on
 other hosts to load their updated shell configuration.

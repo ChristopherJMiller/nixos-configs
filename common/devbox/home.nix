@@ -34,6 +34,9 @@ let
       answers within 60 s, fails with "gpg failed to sign the data". Then ask
       Chris to run `gpg-unlock` and retry. Do NOT bypass or change signing
       (`--no-gpg-sign`, `-c commit.gpgsign=false`, editing git config).
+    - Jujutsu (`jj`) is installed. It signs with the same key at
+      `jj git push` (not when commits are written), so a locked key fails the
+      push the same way: ask Chris to run `gpg-unlock`, then retry.
     - Docker is available for builds and containers.
     - Firefox and Chromium are installed. For browser automation, launch
       `chromium-agent` in the desktop session (or `chromium-agent --headless`
@@ -58,6 +61,7 @@ in
     ./desktop.nix
     ./browser.nix
     ./xfce-panel.nix
+    (import ./zed.nix pkgs-unstable)
     # fj CLI + realliance OAuth client ID + FJ_FALLBACK_HOST; the matching git
     # credential helper is in guest.nix's /etc/gitconfig.
     (import ../forgejo.nix).homeModule
@@ -81,6 +85,9 @@ in
   # can drive pushes over HTTPS with no SSH agent in the way.
   home.packages = [
     claude.package
+    # Jujutsu (`jj`); its identity/signing config is system-wide in
+    # guest.nix (/etc/jj/config.toml), so ~/.config/jj stays writable.
+    pkgs-unstable.jujutsu
   ]
   ++ (with pkgs; [
     ripgrep

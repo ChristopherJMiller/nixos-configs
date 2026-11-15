@@ -71,6 +71,53 @@ in
   microvm.mem = 16384; # 16 GiB
   microvm.balloon = true; # -device virtio-balloon-pci,free-page-reporting=on
 
+  # ---- GPU: Venus (Vulkan forwarded to rowlett's RX 6600) --------------------
+  # Not passthrough: the RX 6600 is rowlett's only GPU and drives its desktop.
+  # Instead a virtio-gpu device serialises the guest's Vulkan calls (mesa's
+  # `virtio` driver) to virglrenderer in the qemu process, which replays them
+  # on the host's RADV. `headless` = `-display egl-headless`: qemu gets a GL
+  # context on rowlett's render node, opens no window, and so still runs as a
+  # systemd job. `hostmem` is the size of the BAR window that GPU memory is
+  # mapped through — address space, not RAM taken from the guest or host.
+  # Requirements (all met as of 2026-11): host kernel >= 6.13 (KVM PFNMAP fix
+  # RADV needs), qemu >= 9.2 with --enable-virglrenderer, virglrenderer
+  # >= 1.0 with -Dvenus=true. The faster DRM native context (the guest runs
+  # real RADV/radeonsi) needs a newer qemu than 10.2.
+  # Only Vulkan clients (Zed, vkcube…) use it; GL clients (Firefox, Chromium)
+  # stay on llvmpipe, since xrdp's X server has no DRI3 for virgl GL either.
+  # Trade-offs: the VM shares rowlett's 8 GB of VRAM, a GPU hang it triggers
+  # can reset amdgpu under rowlett's desktop, and the guest gets a path into
+  # the host GPU stack. Drop this block to go back to pure software rendering.
+  # Verified 2026-11-13 (scratch copy of this VM): `vulkaninfo` lists
+  # "Virtio-GPU Venus (AMD Radeon RX 6600 XT (RADV NAVI23))", and Zed paging
+  # through a file used 0.4 cores instead of ~5 on llvmpipe (whole VM: 1.3
+  # vs 5.4 cores of rowlett's CPU).
+  microvm.graphics = {
+    enable = true;
+    backend = "headless";
+    vulkan = "venus";
+    hostmem = "4G";
+  };
+  # qemu_kvm with virglrenderer rebuilt to link libvulkan: the 26.05 build
+  # dlopens a bare "libvulkan.so" that nothing on the host's library path
+  # provides, so every Venus context failed ("vkr: failed to open libvulkan")
+  # and the guest's vkCreateInstance returned ERROR_OUT_OF_HOST_MEMORY.
+  # nixpkgs-unstable already sets -Dvulkan-dload=false; drop this override
+  # once 26.05 has it. Not unstable's qemu 11.1: its new display cleanup
+  # segfaults inside radeonsi at every exit with egl-headless (even with a
+  # plain virtio-gpu-pci), so each VM stop would end in a core dump.
+  microvm.qemu.package = pkgs.qemu_kvm.override {
+    virglrenderer = pkgs.virglrenderer.overrideAttrs (old: {
+      mesonFlags = old.mesonFlags ++ [ (lib.mesonBool "vulkan-dload" false) ];
+    });
+  };
+  # xrdp's Xorg (xorgxrdp) has no DRI3, and without it mesa's X11 WSI refuses
+  # to present from a hardware driver ("No DRI3 support detected"). `sw`
+  # renders on the GPU as usual, then hands each finished frame to X through a
+  # CPU image (MIT-SHM), the way lavapipe does. That readback plus the RDP
+  # encode stay on the CPU; the actual rendering moves to the GPU.
+  environment.sessionVariables.MESA_VK_WSI_DEBUG = "sw";
+
   # ---- Swap ------------------------------------------------------------------
   # Two tiers, so a memory spike in the guest pages out INSIDE the guest
   # rather than OOM-killing a build (and rather than rowlett swapping the
@@ -143,6 +190,22 @@ in
     }
   ];
   microvm.writableStoreOverlay = "/nix/.rw-store";
+  # Make virtiofsd hold an O_PATH fd for every store inode the guest knows,
+  # instead of microvm.nix's default "prefer" (bare file handles, nothing
+  # keeping the inode alive). The host store is NOT immutable under the
+  # guest: rowlett's nightly nix-optimise replaces files with hardlinks into
+  # /nix/store/.links, deleting the original inodes. With file handles every
+  # later open/exec of such a file fails with ESTALE, and the guest's store
+  # overlay pins those lower entries, so it never recovers. 2026-11-14: the
+  # 00:05 optimise relinked the previous day's new paths (the booted system,
+  # Zed, qemu), and by morning `env: 'bash': Stale file handle` — sshd
+  # closed every connection before its banner (it couldn't exec
+  # sshd-session) and RDP showed a white screen. With fds, a replaced file
+  # stays readable (same bytes) until the guest forgets the inode, like an
+  # open-but-deleted file. Cost: one fd per cached inode (virtiofsd runs as
+  # root with a 1M nofile limit; the "too many open files" this default
+  # avoids is a ZFS problem, rowlett's store is ext4).
+  microvm.virtiofsd.inodeFileHandles = "never";
 
   # Persistent, sparse disks (backing images under /var/lib/microvms/devbox/).
   # Sizes are MiB (max apparent size; images are sparse, so real host usage
@@ -277,7 +340,10 @@ in
   # XFCE's power manager is installed only when powerManagement is enabled.
   powerManagement.enable = false;
   services.xserver.xkb.layout = "us";
-  # No display-manager: xrdp starts its own X server per session.
+  # No display-manager: xrdp starts its own X server per session. NixOS would
+  # otherwise default to lightdm, which (since the GPU section gave the VM a
+  # virtio-gpu output) runs an X server + greeter on a screen nobody sees.
+  services.xserver.displayManager.lightdm.enable = false;
   services.xrdp = {
     enable = true;
     defaultWindowManager = toString (
@@ -285,6 +351,22 @@ in
         # xrdp starts a fresh X server; disable its own blanking/DPMS as well.
         ${pkgs.xset}/bin/xset s off
         ${pkgs.xset}/bin/xset -dpms
+        # xrdp runs this instead of NixOS's xsession wrapper, which is what
+        # normally hands the session's display to the systemd user manager
+        # and D-Bus activation. Without it, D-Bus-activated helpers start with
+        # no DISPLAY: xdg-desktop-portal-gtk died with "cannot open display",
+        # so portal file choosers (Zed's Open Folder / Open File) never
+        # appeared. XDG_CURRENT_DESKTOP makes xdg-desktop-portal pick
+        # xfce-portals.conf. The user manager outlives RDP sessions (linger),
+        # so also clear the gtk backend's start limit from earlier failures
+        # and restart the portals if a previous session left them running
+        # (they read the display and desktop when they start).
+        export XDG_CURRENT_DESKTOP=XFCE
+        ${pkgs.dbus}/bin/dbus-update-activation-environment --systemd \
+          DISPLAY XDG_CURRENT_DESKTOP XDG_SESSION_TYPE
+        ${config.systemd.package}/bin/systemctl --user reset-failed xdg-desktop-portal-gtk.service
+        ${config.systemd.package}/bin/systemctl --user try-restart \
+          xdg-desktop-portal.service xdg-desktop-portal-gtk.service
         exec ${pkgs.xfce4-session}/bin/xfce4-session
       ''
     );
@@ -400,9 +482,41 @@ in
         helper = ${forgejo.credentialHelper pkgs}
   '';
 
+  # Jujutsu (`jj`, installed in ./home.nix): same identity and key as git,
+  # but signed when pushed rather than when written. jj rewrites the
+  # working-copy commit on almost every command, so write-time signing would
+  # run gpg on every `jj status`, and with the key locked wait out the 60 s
+  # pinentry each time. sign-on-push signs your unsigned mutable commits at
+  # `jj git push`, so pushed history is signed like git's (and a locked key
+  # fails the push the same way: `gpg-unlock`, then retry). Remote operations
+  # run the `git` CLI, so /etc/gitconfig's HTTPS rewrites and gh/fj
+  # credential helpers apply. System-level like /etc/gitconfig, so
+  # `jj config set --user` stays writable.
+  environment.etc."jj/config.toml".text = ''
+    [user]
+    name = "Christopher Miller"
+    email = "git@chrismiller.xyz"
+
+    [signing]
+    behavior = "drop"
+    backend = "gpg"
+    key = "${signingKey}"
+    backends.gpg.program = "${gpg}"
+
+    [git]
+    sign-on-push = true
+  '';
+
   # Firefox as a NixOS program (not a bare package) so policies can be
   # attached declaratively — the personal-tailnet PAC in ./tailnets.nix.
   programs.firefox.enable = true;
+
+  # Lets downloaded, dynamically linked binaries run (NixOS has no
+  # /lib64/ld-linux-x86-64.so.2): language servers and other helpers Zed
+  # fetches for its extensions, prebuilt npm/pip/cargo binaries. Without it
+  # they fail with "Could not start dynamically linked executable". Same as
+  # rowlett and celebi.
+  programs.nix-ld.enable = true;
 
   # ---- Tooling -------------------------------------------------------------
   environment.systemPackages = with pkgs; [
@@ -435,6 +549,11 @@ in
     file
     unzip
     docker-compose
+    # vulkaninfo / vkcube: check the Venus GPU (see GPU above) is the one
+    # picked (`vulkaninfo --summary` should list "Virtio-GPU Venus"). Its
+    # RADV "failed to initialize winsys" warnings are harmless: that is the
+    # guest's own AMD driver finding no amdgpu device, only virtio-gpu.
+    vulkan-tools
     # ---- cache hygiene ----
     # sccache bounds the Rust compile cache (LRU auto-eviction at the cap set
     # in sessionVariables below); cargo-cache trims the registry/git caches.

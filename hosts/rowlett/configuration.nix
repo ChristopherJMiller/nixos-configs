@@ -288,11 +288,13 @@
     # it climbs into the GiBs the guest is about to become unreachable (sshd
     # dropping at kex) — see the Memory notes in common/devbox/guest.nix.
     devvm-mem = "echo '== devbox (host cgroup) ==' && systemctl show microvm@devbox -p MemoryCurrent -p MemoryPeak -p MemorySwapCurrent -p MemorySwapPeak | numfmt --delimiter== --field=2 --to=iec --invalid=ignore && echo '== rowlett ==' && free -h";
-    # Apply a rebuilt devbox config to the RUNNING VM. `nixos-rebuild switch`
-    # on rowlett rebuilds and stages the guest (updates the `current` symlink),
-    # but the live VM keeps running its old `booted` closure until restarted —
-    # this restarts it into the staged config. (If the VM is off, `devvm-up`
-    # already starts it on the new config; no need for this.)
+    # Restart the RUNNING VM into the staged config. Normally unnecessary:
+    # `nixos-rebuild switch` on rowlett already restarts a running devbox
+    # when its closure changed (microvm.nix restartIfChanged, default for
+    # declarative VMs), and `devvm-up` starts a stopped one on the new config.
+    # Don't run it right after such a switch: its stop sends the ACPI power
+    # button, which a guest still booting drops, and the stop then waits out
+    # TimeoutStopSec (10 min). Unstick with `ssh dev@devbox sudo poweroff`.
     devvm-update = "sudo systemctl restart microvm@devbox && echo 'devbox restarted into current config; devvm-log to watch it boot'";
     # Foreground console for first-boot/break-glass. Two gotchas baked in:
     #  1) virtiofsd is PartOf microvm@devbox, so stopping the service kills the

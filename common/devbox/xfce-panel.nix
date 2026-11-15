@@ -3,7 +3,7 @@
 # Declarative XFCE bottom panel for the devbox VM (home-manager). A single
 # bottom panel:
 #
-#   [Whisker menu] | kitty  firefox  thunar  chromium  sysmon  screenshot
+#   [Whisker menu] | kitty  zed  firefox  thunar  chromium  sysmon  screenshot
 #       … window buttons (tasklist) … | systray (incl. clipman)  clock
 #
 # XFCE stores panel config in xfconf-backed XML. We ship it read-only from the
@@ -12,7 +12,7 @@
 # point of keeping it in config). After a rebuild, log out/in of the RDP
 # session or run `xfce4-panel -r` to reload.
 #
-# Each launcher plugin (ids 3-8) pairs with a launcher-<id>/ dir holding a
+# Each launcher plugin (ids 3-8, 11) pairs with a launcher-<id>/ dir holding a
 # self-contained .desktop file referenced by the plugin's `items` array.
 { ... }:
 
@@ -46,6 +46,7 @@ in
               <value type="int" value="1"/>
               <value type="int" value="2"/>
               <value type="int" value="3"/>
+              <value type="int" value="11"/>
               <value type="int" value="4"/>
               <value type="int" value="5"/>
               <value type="int" value="6"/>
@@ -70,6 +71,11 @@ in
           <property name="plugin-4" type="string" value="launcher">
             <property name="items" type="array">
               <value type="string" value="firefox.desktop"/>
+            </property>
+          </property>
+          <property name="plugin-11" type="string" value="launcher">
+            <property name="items" type="array">
+              <value type="string" value="zed.desktop"/>
             </property>
           </property>
           <property name="plugin-5" type="string" value="launcher">
@@ -110,6 +116,7 @@ in
     # Launcher desktop files (dir name = launcher-<plugin-id>).
     "xfce4/panel/launcher-3/kitty.desktop".text = launcher "Kitty" "kitty" "kitty";
     "xfce4/panel/launcher-4/firefox.desktop".text = launcher "Firefox" "firefox" "firefox";
+    "xfce4/panel/launcher-11/zed.desktop".text = launcher "Zed" "zeditor" "zed";
     "xfce4/panel/launcher-5/thunar.desktop".text = launcher "Files" "thunar" "org.xfce.thunar";
     "xfce4/panel/launcher-6/chromium.desktop".text = launcher "Chromium" "chromium" "chromium";
     "xfce4/panel/launcher-7/taskmanager.desktop".text =
