@@ -195,7 +195,11 @@
   # GPU Support
   # "displaylink" adds the unfree DisplayLink userspace driver + evdi kernel module
   # + udev rules, needed for USB-attached displays through the hub.
-  services.xserver.videoDrivers = [ "amdgpu" "displaylink" "modesetting" ];
+  services.xserver.videoDrivers = [
+    "amdgpu"
+    "displaylink"
+    "modesetting"
+  ];
   hardware.graphics = {
     enable = true;
     enable32Bit = true;
@@ -231,6 +235,26 @@
   services.printing.enable = true;
 
   services.flatpak.enable = true;
+
+  # Chromium policies (/etc/chromium/policies/managed), covering every
+  # profile: the everyday one and Xbox Cloud Gaming's (packages/xbox-cloud-gaming).
+  # The package itself comes from home.nix; this only writes policy files.
+  programs.chromium = {
+    enable = true;
+    extraOpts = {
+      # Firefox is the default browser; never ask to take over.
+      DefaultBrowserSettingEnabled = false;
+      # Quit with the last window instead of lingering in the background.
+      BackgroundModeEnabled = false;
+      PromotionalTabsEnabled = false;
+      MetricsReportingEnabled = false;
+      # Privacy Sandbox ad APIs off, without the consent prompt.
+      PrivacySandboxPromptEnabled = false;
+      PrivacySandboxAdTopicsEnabled = false;
+      PrivacySandboxSiteEnabledAdsEnabled = false;
+      PrivacySandboxAdMeasurementEnabled = false;
+    };
+  };
 
   # Define a user account. Don't forget to set a password with ‘passwd’.
   users.users.chris = {
@@ -377,7 +401,11 @@
   fileSystems."/dev/binderfs" = {
     device = "binderfs";
     fsType = "binder";
-    options = [ "nosuid" "nodev" "noexec" ];
+    options = [
+      "nosuid"
+      "nodev"
+      "noexec"
+    ];
   };
 
   # Open ports in the firewall.
@@ -400,7 +428,10 @@
     enable = true;
     # Last-resort resolvers so the box keeps DNS when every tunnel is down
     # or a tunnel pushed a private resolver that is unreachable.
-    settings.Resolve.FallbackDNS = [ "1.1.1.1" "9.9.9.9" ];
+    settings.Resolve.FallbackDNS = [
+      "1.1.1.1"
+      "9.9.9.9"
+    ];
   };
 
   # Make USB-tethered phone hotspots a low-priority default route so wifi

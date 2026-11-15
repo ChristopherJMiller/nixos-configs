@@ -154,6 +154,10 @@ let
     ]
   );
 
+  # Xbox Cloud Gaming launcher (dedicated Chromium profile + Better xCloud).
+  # Called here rather than in customPackages so it stays celebi-only.
+  xbox-cloud-gaming = pkgs.callPackage ../../packages/xbox-cloud-gaming { };
+
   # Calibre ACSM plugin: on import of an Adobe `.acsm` token, fulfills the book
   # and strips ADEPT DRM using native libgourou tools (no bundled oscrypto, so
   # it actually works on NixOS). See packages/calibre-acsm/.
@@ -223,6 +227,7 @@ in
     ++ [
       claude-code-config.package
       webdav-sync.package
+      xbox-cloud-gaming
       # Native ADEPT tools (acsmdownloader / adept_activate / adept_remove) the
       # Calibre ACSM plugin drives — also on $PATH for manual fulfillment.
       calibre-acsm.adeptTools
