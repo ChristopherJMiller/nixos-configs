@@ -342,6 +342,24 @@ in
   # iPad virtual display — started/stopped automatically by udev on plug/unplug
   systemd.user.services.ipad-display = ipad-display.displayService;
 
+  # Built-in mic cleanup: EasyEffects runs the community Framework 13 mic
+  # chain (80 Hz high-pass -> DeepFilterNet "Deep Noise Remover" -> voice EQ ->
+  # compressor -> limiter) on the default input. Preset copied from
+  # https://gist.github.com/rmeissn/43b171f548aec1428c95b652d1a3c950 (rev 3,
+  # made for the Intel board, so the EQ may want tweaking by ear). It expects
+  # the raw mic at ~35% input; at 100% the ALC295's Capture and Internal Mic
+  # Boost both sit at +30 dB and the hiss swamps the denoiser. Turn off app
+  # noise suppression (Discord Krisp etc.) to avoid double processing; keep
+  # their echo cancellation on, this chain has none. 8.2.4 ignores the startup
+  # preset flag (`preset` below) and restarts from its own saved copy of the
+  # last-loaded preset, so after changing Framework-Mic.json (or on a fresh
+  # profile) run `easyeffects -l Framework-Mic` once.
+  services.easyeffects = {
+    enable = true;
+    preset = "Framework-Mic";
+    extraPresets.Framework-Mic = lib.importJSON ./easyeffects/Framework-Mic.json;
+  };
+
   # This value determines the home Manager release that your
   # configuration is compatible with. This helps avoid breakage
   # when a new home Manager release introduces backwards

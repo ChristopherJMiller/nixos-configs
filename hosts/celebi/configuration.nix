@@ -16,6 +16,9 @@
     ../../common/sddm-avatar.nix
     ../../common/cowork.nix
     ../../common/ipad-display.nix
+
+    # Webcam image defaults + on-demand enhanced virtual camera
+    ./webcam.nix
   ];
 
   # Bootloader.

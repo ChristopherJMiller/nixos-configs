@@ -215,10 +215,12 @@ in
             {
               # Both are covered by the tailnet menu (Trayscale via "Exit nodes
               # & settings…", Remmina via quick connect); they stay reachable in
-              # the tray overflow.
+              # the tray overflow. Easy Effects runs the mic chain in the
+              # background and rarely needs touching.
               systemTray.items.hidden = [
                 "dev.deedles.Trayscale"
                 "remmina-icon"
+                "Easy Effects"
               ];
               systemTray.items.extra = [
                 "org.kde.plasma.clipboard"
