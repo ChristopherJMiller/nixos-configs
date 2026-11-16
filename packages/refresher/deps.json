@@ -1,0 +1,27 @@
+[
+  {
+    "pname": "ELFSharp",
+    "version": "2.17.3",
+    "hash": "sha256-8OaAkLxpa5rIhxbmDSnKLeY06jS7nV66LjBjXxHnOb0="
+  },
+  {
+    "pname": "FluentFTP",
+    "version": "54.2.0",
+    "hash": "sha256-IO8TJGg0hhgTyjiY9TpPdo0Kvuznev6KIB2IGRB0O4Y="
+  },
+  {
+    "pname": "NotEnoughLogs",
+    "version": "2.0.3",
+    "hash": "sha256-d3rtLF195iYkDM7iDO7RoB1Llu2oWS3cM6aTSR19Dcg="
+  },
+  {
+    "pname": "SCEToolSharp",
+    "version": "1.2.3",
+    "hash": "sha256-22Qob1rcIP81tAcFJwH5BheED0j/spawCxWlGx/fDQY="
+  },
+  {
+    "pname": "Sentry",
+    "version": "5.11.2",
+    "hash": "sha256-MftUKjIS3EHapMgKmfYIBMDcZ+DU8KPMh+lBHyTdClQ="
+  }
+]

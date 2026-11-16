@@ -12,10 +12,15 @@ let
     base = "#24273a";
     surface0 = "#363a4f";
     surface1 = "#494d64";
+    surface2 = "#5b6078";
     overlay0 = "#6e738d";
     subtext0 = "#a5adcb";
     text = "#cad3f5";
     mauve = "#c6a0f6";
+    pink = "#f5bde6";
+    peach = "#f5a97f";
+    blue = "#8aadf4";
+    lavender = "#b7bdf8";
     green = "#a6da95";
     red = "#ed8796";
     yellow = "#eed49f";
@@ -30,6 +35,8 @@ let
   tabTitle = ''" {index} {bell_symbol}{activity_symbol}{(title.rstrip('/').rsplit('/', 1)[-1] if title.startswith('/') else title)[:24] or '/'} "'';
 in
 {
+  imports = [ (import ./fetch.nix colors) ];
+
   fonts.fontconfig.enable = true;
   home.packages = with pkgs; [
     eza
