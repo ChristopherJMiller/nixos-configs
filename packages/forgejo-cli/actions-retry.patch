@@ -1,0 +1,507 @@
+diff --git a/Cargo.lock b/Cargo.lock
+index 38f3e8a..17c5cad 100644
+--- a/Cargo.lock
++++ b/Cargo.lock
+@@ -641,6 +641,7 @@ dependencies = [
+  "open",
+  "rand",
+  "regex",
++ "reqwest",
+  "semver",
+  "serde",
+  "serde-saphyr",
+diff --git a/Cargo.toml b/Cargo.toml
+index 052fedc..6b1739e 100644
+--- a/Cargo.toml
++++ b/Cargo.toml
+@@ -54,6 +54,7 @@ icu_time = "2.2.0"
+ open = "5.3.2"
+ rand = "0.10.0"
+ regex = "1.12.2"
++reqwest = "0.13.4"
+ semver = { version = "1.0.26", optional = true }
+ serde = { version = "1.0.219", features = ["derive"] }
+ serde-saphyr = "0.0.29"
+diff --git a/localization/en-US/messages.ftl b/localization/en-US/messages.ftl
+index 38c5e77..4031d67 100644
+--- a/localization/en-US/messages.ftl
++++ b/localization/en-US/messages.ftl
+@@ -81,6 +81,9 @@ msg-actions-dispatch-success = Dispatched workflow {$name} in {$ref} with {$n_in
+        *[other] {$n_inputs} inputs
+     }.
+ 
++help-cmd-actions-retry = Release the jobs CI holds in a run, by its run number
++help-arg-actions-retry-run = The run number, as shown in the run's URL
++
+ help-cmd-actions-secrets = List and manage secrets
+ 
+ help-cmd-actions-secrets-list = List secrets
+diff --git a/src/actions.rs b/src/actions.rs
+index 779fd81..2e582b1 100644
+--- a/src/actions.rs
++++ b/src/actions.rs
+@@ -11,6 +11,8 @@ use forgejo_api::{
+ use hyper::StatusCode;
+ use time::Duration;
+ 
++mod retry;
++
+ use crate::{
+     SpecialRender, ftl_bail, ftl_eprintln, ftl_println, h,
+     repo::{RepoArg, RepoInfo, RepoName},
+@@ -63,6 +65,12 @@ pub enum ActionsSubcommand {
+         #[clap(long, short = 'I', value_parser = parse_dispatch_kvs)]
+         inputs: Vec<(String, String)>,
+     },
++
++    #[clap(about = h!("cmd-actions-retry"))]
++    Retry {
++        #[clap(help = h!("arg-actions-retry-run"))]
++        run: u64,
++    },
+ }
+ 
+ #[derive(Subcommand, Clone, Debug)]
+@@ -120,6 +128,11 @@ impl ActionsCommand {
+         let repo =
+             RepoInfo::get_current(host_name, self.repo.as_ref(), self.remote.as_deref(), keys)?;
+ 
++        // `retry` needs the stored login (not just an API client), so it takes the repo info.
++        if let ActionsSubcommand::Retry { run } = self.command {
++            return retry::retry(&repo, keys, run).await;
++        }
++
+         let api = keys.get_api(repo.host_url()).await?;
+         let repo = repo
+             .name()
+@@ -154,6 +167,8 @@ impl ActionsCommand {
+                 r#ref,
+                 inputs,
+             } => dispatch(repo, &api, name, r#ref, inputs.into_iter().collect()).await?,
++
++            ActionsSubcommand::Retry { .. } => unreachable!("handled above"),
+         }
+ 
+         Ok(())
+diff --git a/src/actions/retry.rs b/src/actions/retry.rs
+new file mode 100644
+index 0000000..2d9b94f
+--- /dev/null
++++ b/src/actions/retry.rs
+@@ -0,0 +1,399 @@
++//! `fj actions retry <run>`: release the CI jobs the dispatcher holds in a run.
++//!
++//! forgejo-api has no raw request and no binding for the release route, so this talks to the
++//! API directly with reqwest, using the token of the stored login.
++
++use eyre::{OptionExt, bail};
++use serde::Deserialize;
++
++use crate::{KeyInfo, repo::RepoInfo};
++
++const RUNS_PER_PAGE: u32 = 50;
++const MAX_PAGES: u32 = 20;
++
++#[derive(Deserialize)]
++struct RunList {
++    #[serde(default)]
++    workflow_runs: Vec<Run>,
++    #[serde(default)]
++    total_count: Option<u64>,
++}
++
++#[derive(Deserialize)]
++struct Run {
++    id: u64,
++    index_in_repo: u64,
++}
++
++#[derive(Deserialize)]
++struct ReleaseResponse {
++    #[serde(default)]
++    jobs: Vec<Job>,
++}
++
++#[derive(Deserialize)]
++struct Job {
++    job_id: u64,
++    attempt: u64,
++    state: String,
++    #[serde(default)]
++    reason: String,
++}
++
++pub async fn retry(repo: &RepoInfo, keys: &mut KeyInfo, run: u64) -> eyre::Result<()> {
++    let name = repo
++        .name()
++        .ok_or_eyre("can't figure what repo to access, try specifying with `--repo`")?;
++    let url = repo.host_url().clone();
++
++    // `get_api` is the path every other command takes: it refreshes an expired OAuth token and
++    // saves the new one. Once it has run, the stored login holds a fresh token.
++    keys.get_api(&url).await?;
++    let token = keys
++        .get_login(&url)
++        .map(|login| login.token().to_owned())
++        .ok_or_eyre("not logged in, run `fj auth login` first")?;
++
++    let client = reqwest::Client::builder()
++        .user_agent(crate::USER_AGENT)
++        .build()?;
++    let base = url.as_str().trim_end_matches('/').to_owned();
++    let (owner, repo_name) = (name.owner(), name.name());
++
++    let Some(run_id) = find_run(&client, &base, &token, owner, repo_name, run).await? else {
++        bail!("no run #{run} in {owner}/{repo_name}");
++    };
++
++    let response = client
++        .post(format!(
++            "{base}/api/v1/repos/{owner}/{repo_name}/actions/runs/{run_id}/release"
++        ))
++        .header(reqwest::header::AUTHORIZATION, format!("token {token}"))
++        .send()
++        .await?;
++    let status = response.status().as_u16();
++    let retry_after = response
++        .headers()
++        .get(reqwest::header::RETRY_AFTER)
++        .and_then(|v| v.to_str().ok())
++        .map(str::to_owned);
++    let body = response.bytes().await?;
++    if status != 200 {
++        bail!(failure_message(
++            status,
++            retry_after.as_deref(),
++            run,
++            &format!("{owner}/{repo_name}")
++        ));
++    }
++    let parsed: ReleaseResponse = serde_json::from_slice(&body)?;
++    println!("{}", render_jobs(&parsed.jobs));
++    Ok(())
++}
++
++/// Page through the run list until a run with this number turns up.
++async fn find_run(
++    client: &reqwest::Client,
++    base: &str,
++    token: &str,
++    owner: &str,
++    repo: &str,
++    run: u64,
++) -> eyre::Result<Option<u64>> {
++    for page in 1..=MAX_PAGES {
++        let response = client
++            .get(format!(
++                "{base}/api/v1/repos/{owner}/{repo}/actions/runs?limit={RUNS_PER_PAGE}&page={page}"
++            ))
++            .header(reqwest::header::AUTHORIZATION, format!("token {token}"))
++            .send()
++            .await?;
++        let status = response.status();
++        if !status.is_success() {
++            bail!(
++                "listing runs of {owner}/{repo} failed: HTTP {}",
++                status.as_u16()
++            );
++        }
++        let list: RunList = serde_json::from_slice(&response.bytes().await?)?;
++        if let Some(found) = list.workflow_runs.iter().find(|r| r.index_in_repo == run) {
++            return Ok(Some(found.id));
++        }
++        if last_page(page, list.workflow_runs.len(), list.total_count) {
++            break;
++        }
++    }
++    Ok(None)
++}
++
++/// True when no later page can hold more runs.
++fn last_page(page: u32, returned: usize, total_count: Option<u64>) -> bool {
++    if returned == 0 || returned < RUNS_PER_PAGE as usize {
++        return true;
++    }
++    matches!(total_count, Some(total) if u64::from(page) * u64::from(RUNS_PER_PAGE) >= total)
++}
++
++fn failure_message(status: u16, retry_after: Option<&str>, run: u64, repo: &str) -> String {
++    match status {
++        403 => "needs write access to Actions".to_owned(),
++        404 => format!("no run #{run} in {repo}"),
++        429 => match retry_after {
++            Some(value) => format!(
++                "release cap reached, try again in {}",
++                humanise_retry_after(value)
++            ),
++            None => "release cap reached, try again later".to_owned(),
++        },
++        503 => "CI is unreachable".to_owned(),
++        other => format!("release failed: HTTP {other}"),
++    }
++}
++
++/// The header value as given, plus a human form when it is whole seconds.
++fn humanise_retry_after(value: &str) -> String {
++    let value = value.trim();
++    let Ok(secs) = value.parse::<u64>() else {
++        return value.to_owned();
++    };
++    let (d, h, m, s) = (
++        secs / 86400,
++        secs % 86400 / 3600,
++        secs % 3600 / 60,
++        secs % 60,
++    );
++    let parts: Vec<String> = [(d, "d"), (h, "h"), (m, "min"), (s, "s")]
++        .into_iter()
++        .filter(|(n, _)| *n > 0)
++        .map(|(n, unit)| format!("{n} {unit}"))
++        .collect();
++    if secs < 60 || parts.is_empty() {
++        format!("{secs} s")
++    } else if d > 0 && h == 0 && m == 0 && s == 0 {
++        // Whole days read better as hours, e.g. 86400 s (24 h).
++        format!("{secs} s ({} h)", d * 24)
++    } else {
++        format!("{secs} s ({})", parts.join(" "))
++    }
++}
++
++fn render_jobs(jobs: &[Job]) -> String {
++    if jobs.is_empty() {
++        return "nothing held".to_owned();
++    }
++    jobs.iter().map(render_job).collect::<Vec<_>>().join("\n")
++}
++
++fn render_job(job: &Job) -> String {
++    let state = match job.state.as_str() {
++        "released" => "released".to_owned(),
++        "not-held" => "not held".to_owned(),
++        "not-releasable" if job.reason.is_empty() => "not releasable".to_owned(),
++        "not-releasable" => format!("not releasable ({})", job.reason),
++        other => other.to_owned(),
++    };
++    format!("job {} attempt {}: {state}", job.job_id, job.attempt)
++}
++
++#[cfg(test)]
++mod tests {
++    use super::*;
++    use std::io::{Read, Write};
++    use std::net::TcpListener;
++    use std::sync::{Arc, Mutex};
++
++    // The stub speaks plain http; skipping cert verification keeps the tests working in a
++    // sandbox with no system CA store (the nix build).
++    fn test_client() -> reqwest::Client {
++        reqwest::Client::builder()
++            .tls_danger_accept_invalid_certs(true)
++            .build()
++            .unwrap()
++    }
++
++    fn job(state: &str, reason: &str) -> Job {
++        Job {
++            job_id: 7,
++            attempt: 2,
++            state: state.into(),
++            reason: reason.into(),
++        }
++    }
++
++    #[test]
++    fn formats_each_state() {
++        assert_eq!(
++            render_job(&job("released", "")),
++            "job 7 attempt 2: released"
++        );
++        assert_eq!(
++            render_job(&job("not-held", "")),
++            "job 7 attempt 2: not held"
++        );
++        assert_eq!(
++            render_job(&job("not-releasable", "run finished")),
++            "job 7 attempt 2: not releasable (run finished)"
++        );
++        assert_eq!(
++            render_job(&job("not-releasable", "")),
++            "job 7 attempt 2: not releasable"
++        );
++        assert_eq!(render_jobs(&[]), "nothing held");
++        assert_eq!(
++            render_jobs(&[job("released", ""), job("not-held", "")])
++                .lines()
++                .count(),
++            2
++        );
++    }
++
++    #[test]
++    fn formats_each_status() {
++        let f = |s, ra| failure_message(s, ra, 5, "o/r");
++        assert_eq!(f(403, None), "needs write access to Actions");
++        assert_eq!(f(503, None), "CI is unreachable");
++        assert_eq!(f(429, None), "release cap reached, try again later");
++        assert_eq!(
++            f(429, Some("86400")),
++            "release cap reached, try again in 86400 s (24 h)"
++        );
++        assert_eq!(f(404, None), "no run #5 in o/r");
++        assert_eq!(f(500, None), "release failed: HTTP 500");
++    }
++
++    #[test]
++    fn humanises_retry_after() {
++        assert_eq!(humanise_retry_after("30"), "30 s");
++        assert_eq!(humanise_retry_after("90"), "90 s (1 min 30 s)");
++        assert_eq!(humanise_retry_after("5400"), "5400 s (1 h 30 min)");
++        assert_eq!(humanise_retry_after("86400"), "86400 s (24 h)");
++        assert_eq!(humanise_retry_after("172800"), "172800 s (48 h)");
++        assert_eq!(humanise_retry_after("90000"), "90000 s (1 d 1 h)");
++        assert_eq!(
++            humanise_retry_after("Wed, 21 Oct 2026 07:28:00 GMT"),
++            "Wed, 21 Oct 2026 07:28:00 GMT"
++        );
++    }
++
++    #[test]
++    fn paging_stop_condition() {
++        assert!(last_page(1, 0, None));
++        assert!(last_page(1, 10, Some(100)));
++        assert!(!last_page(1, 50, Some(120)));
++        assert!(!last_page(1, 50, None));
++        assert!(last_page(3, 50, Some(150)));
++    }
++
++    /// A stub server: answers each request with `handler(request line)` -> (status, body).
++    fn stub(
++        handler: impl Fn(&str) -> (u16, String) + Send + 'static,
++    ) -> (String, Arc<Mutex<Vec<String>>>) {
++        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
++        let base = format!("http://{}", listener.local_addr().unwrap());
++        let seen = Arc::new(Mutex::new(Vec::new()));
++        let log = seen.clone();
++        std::thread::spawn(move || {
++            for stream in listener.incoming() {
++                let Ok(mut stream) = stream else { return };
++                let mut buf = Vec::new();
++                let mut chunk = [0u8; 1024];
++                while !buf.windows(4).any(|w| w == b"\r\n\r\n") {
++                    match stream.read(&mut chunk) {
++                        Ok(0) | Err(_) => break,
++                        Ok(n) => buf.extend_from_slice(&chunk[..n]),
++                    }
++                }
++                let text = String::from_utf8_lossy(&buf).into_owned();
++                let line = text.lines().next().unwrap_or("").to_owned();
++                log.lock().unwrap().push(line.clone());
++                let (status, body) = handler(&line);
++                let _ = write!(
++                    stream,
++                    "HTTP/1.1 {status} X\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
++                    body.len()
++                );
++            }
++        });
++        (base, seen)
++    }
++
++    fn page_body(page: u32, total: u64) -> String {
++        // 50 runs per page, numbered downwards from `total`.
++        let first = total - u64::from(page - 1) * 50;
++        let runs: Vec<String> = (0..50u64)
++            .filter(|i| *i < first)
++            .map(|i| {
++                let n = first - i;
++                format!(r#"{{"id":{},"index_in_repo":{n}}}"#, n + 1000)
++            })
++            .collect();
++        format!(
++            r#"{{"workflow_runs":[{}],"total_count":{total}}}"#,
++            runs.join(",")
++        )
++    }
++
++    fn page_of(line: &str) -> u32 {
++        line.split("page=")
++            .nth(1)
++            .unwrap()
++            .split(' ')
++            .next()
++            .unwrap()
++            .parse()
++            .unwrap()
++    }
++
++    #[tokio::test]
++    async fn finds_run_on_a_later_page() {
++        let (base, seen) = stub(|line| (200, page_body(page_of(line), 130)));
++        let client = test_client();
++        // #30 is on page 2 of 3 (runs 130..81, 80..31, 30..1: it is on page 3).
++        let id = find_run(&client, &base, "t", "o", "r", 30).await.unwrap();
++        assert_eq!(id, Some(1030));
++        assert_eq!(seen.lock().unwrap().len(), 3);
++    }
++
++    #[tokio::test]
++    async fn missing_run_stops_when_pages_run_out() {
++        let (base, seen) = stub(|line| (200, page_body(page_of(line), 120)));
++        let client = test_client();
++        let id = find_run(&client, &base, "t", "o", "r", 999999)
++            .await
++            .unwrap();
++        assert_eq!(id, None);
++        assert_eq!(seen.lock().unwrap().len(), 3);
++    }
++
++    #[tokio::test]
++    async fn paging_caps_at_twenty_pages() {
++        // total_count is absent and every page is full, so only the cap stops the lookup.
++        let (base, seen) = stub(|line| {
++            let page = page_of(line);
++            let runs: Vec<String> = (0..50u64)
++                .map(|i| {
++                    format!(
++                        r#"{{"id":{},"index_in_repo":{}}}"#,
++                        i,
++                        u64::from(page) * 100 + i
++                    )
++                })
++                .collect();
++            (200, format!(r#"{{"workflow_runs":[{}]}}"#, runs.join(",")))
++        });
++        let client = test_client();
++        let id = find_run(&client, &base, "t", "o", "r", 1).await.unwrap();
++        assert_eq!(id, None);
++        assert_eq!(seen.lock().unwrap().len(), 20);
++    }
++
++    #[tokio::test]
++    async fn list_error_is_reported() {
++        let (base, _) = stub(|_| (401, "{}".into()));
++        let client = test_client();
++        let err = find_run(&client, &base, "t", "o", "r", 1)
++            .await
++            .unwrap_err();
++        assert!(err.to_string().contains("HTTP 401"));
++    }
++}
+diff --git a/src/keys.rs b/src/keys.rs
+index a932b51..84e3d1d 100644
+--- a/src/keys.rs
++++ b/src/keys.rs
+@@ -139,6 +139,12 @@ pub enum LoginInfo {
+ }
+ 
+ impl LoginInfo {
++    pub fn token(&self) -> &str {
++        match self {
++            LoginInfo::Application { token } | LoginInfo::OAuth { token, .. } => token,
++        }
++    }
++
+     async fn refresh(&mut self, url: &Url) -> eyre::Result<bool> {
+         if let LoginInfo::OAuth {
+             token,

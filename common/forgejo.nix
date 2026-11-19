@@ -16,6 +16,11 @@
 rec {
   host = "git.realliance.net";
 
+  # nixpkgs' fj plus a patch that adds `fj actions retry <run>` (releases the
+  # CI jobs ci-dispatch holds in a run); see ../packages/forgejo-cli. Takes
+  # `pkgs` because the two sides each have their own.
+  package = pkgs: pkgs.callPackage ../packages/forgejo-cli { };
+
   # Public PKCE client registered on realliance for fj — no secret, safe to
   # commit.
   clientId = "41ec7227-eca9-435c-a904-1785bcae60b9";
@@ -31,7 +36,7 @@ rec {
     pkgs.writeShellScript "git-credential-fj" ''
       cat >/dev/null
       [ "$1" = get ] || exit 0
-      ${pkgs.forgejo-cli}/bin/fj -C / -H https://${host} whoami >/dev/null 2>&1
+      ${(package pkgs)}/bin/fj -C / -H https://${host} whoami >/dev/null 2>&1
       keys="''${XDG_DATA_HOME:-$HOME/.local/share}/forgejo-cli/keys.json"
       token=$(${pkgs.jq}/bin/jq -r '.hosts["${host}"].token // empty' "$keys" 2>/dev/null)
       [ -n "$token" ] || exit 0
@@ -43,7 +48,7 @@ rec {
   homeModule =
     { pkgs, ... }:
     {
-      home.packages = [ pkgs.forgejo-cli ];
+      home.packages = [ (package pkgs) ];
       home.sessionVariables.FJ_FALLBACK_HOST = "https://${host}";
       xdg.configFile."forgejo-cli/client_ids".text = ''
         ${host} ${clientId}
