@@ -147,6 +147,41 @@ in
     }
   ];
 
+  # ---- OOM -------------------------------------------------------------------
+  # The kernel OOM killer does not save this VM. 2026-11-21: three agents ran
+  # `cargo test`/`cargo check --all-targets` in parallel worktrees (10 rustc,
+  # 5 clippy-driver, 24 ld.mold ≈ 14 GiB), which filled RAM and both swap
+  # tiers. The kernel could still reclaim file pages (rustc/mold binaries,
+  # libs, sources), and each was faulted straight back in. That counts as
+  # reclaim progress, so no OOM was declared. The guest then sat at load 112,
+  # IO PSI full 88%, reading vda at ~550 MB/s, 13.7 TB over two days. That
+  # saturated rowlett's SATA SSD, so the host crawled too. Off-the-shelf
+  # triggers would have missed it: MemAvailable read 23% (it counts the
+  # thrashing cache), memory PSI was only ~9% (the stall showed as IO), and
+  # systemd-oomd kills whole cgroups, which here was the one kitty scope
+  # holding every agent. Swap exhaustion is the reliable signal, so earlyoom
+  # acts once swap is ≥90% used. The memory bounds are deliberately loose.
+  # earlyoom 1.9 measures MemAvailable against MemAvailable+AnonPages, and
+  # during this thrash MemAvailable was already 23% of all RAM, so that ratio
+  # read higher still. SIGKILL, unlike SIGTERM, interrupts a task blocked on a
+  # page-fault read. earlyoom kills one process at a time, compilers and
+  # linkers first, so a build fails and the agent that ran it survives.
+  services.earlyoom = {
+    enable = true;
+    freeSwapThreshold = 10; # SIGTERM at ≤10% swap free…
+    freeMemThreshold = 60; # …and ≤60% avail
+    freeSwapKillThreshold = 5; # SIGKILL at ≤5% swap free…
+    freeMemKillThreshold = 50; # …and ≤50% avail
+    enableNotifications = true;
+    extraArgs = [
+      # [.] not \. — systemd's $EARLYOOM_ARGS splitting eats the backslash.
+      "--prefer"
+      "^(rustc|clippy-driver|ld[.]mold|mold|ld|ld[.]lld|lld|cc1|cc1plus)$"
+      "--avoid"
+      "^(sshd|sshd-session|xrdp|xrdp-sesman|Xorg|tailscaled|systemd|systemd-.*|dbus-.*|kitty|[.]claude-wrapped)$"
+    ];
+  };
+
   # Outbound-only user-mode networking: no LAN presence. In-guest tailscale
   # reaches the tailnet via slirp NAT (+ DERP); nothing is exposed on the LAN.
   microvm.interfaces = [
@@ -190,22 +225,29 @@ in
     }
   ];
   microvm.writableStoreOverlay = "/nix/.rw-store";
-  # Make virtiofsd hold an O_PATH fd for every store inode the guest knows,
-  # instead of microvm.nix's default "prefer" (bare file handles, nothing
-  # keeping the inode alive). The host store is NOT immutable under the
-  # guest: rowlett's nightly nix-optimise replaces files with hardlinks into
-  # /nix/store/.links, deleting the original inodes. With file handles every
-  # later open/exec of such a file fails with ESTALE, and the guest's store
-  # overlay pins those lower entries, so it never recovers. 2026-11-14: the
-  # 00:05 optimise relinked the previous day's new paths (the booted system,
-  # Zed, qemu), and by morning `env: 'bash': Stale file handle` — sshd
-  # closed every connection before its banner (it couldn't exec
-  # sshd-session) and RDP showed a white screen. With fds, a replaced file
-  # stays readable (same bytes) until the guest forgets the inode, like an
-  # open-but-deleted file. Cost: one fd per cached inode (virtiofsd runs as
-  # root with a 1M nofile limit; the "too many open files" this default
-  # avoids is a ZFS problem, rowlett's store is ext4).
-  microvm.virtiofsd.inodeFileHandles = "never";
+  # virtiofsd's inode mode stays at microvm.nix's default "prefer": it
+  # references each guest-known inode by file handle, so no fd is held per
+  # inode. Do NOT set microvm.virtiofsd.inodeFileHandles = "never":
+  #  - It costs one O_PATH fd per inode the guest has cached, and the guest
+  #    only forgets inodes under memory pressure, which 16 GiB rarely
+  #    creates. 2026-11-14: a few hours of agents walking the store cached
+  #    about 1M inodes. virtiofsd hit its 1M fd budget ("No more file
+  #    descriptors available to the guest") and returned ENFILE for every new
+  #    open from then on. In the guest that showed up as "error while loading
+  #    shared libraries: libc.so.6 … Error 23" for most concurrent launches,
+  #    and sshd failed before its banner. Each of those inodes also pinned
+  #    about 1.5 KiB of rowlett's kernel memory.
+  #  - It doesn't prevent the ESTALE it was meant to fix. After
+  #    1 s (cache=auto), the guest re-looks up a cached name. If the host has
+  #    swapped the file's inode, the lookup gets a new node id, and overlayfs
+  #    turns that failed lower revalidation into a sticky ESTALE for that
+  #    path, whatever virtiofsd holds. Reproduced 2026-11-14 with an fd-holding
+  #    FUSE server (libfuse passthrough_ll) under overlayfs.
+  # The actual fix is that rowlett never swaps a store inode out from under the
+  # guest. It dedupes at add time instead of with the nightly nix-optimise
+  # pass, which relinked the previous day's paths at 00:05 on 2026-11-14 and
+  # left the guest with `env: 'bash': Stale file handle`. See the devbox
+  # section of hosts/rowlett/configuration.nix.
 
   # Persistent, sparse disks (backing images under /var/lib/microvms/devbox/).
   # Sizes are MiB (max apparent size; images are sparse, so real host usage
@@ -619,10 +661,16 @@ in
   # growing unbounded. Lives on the persistent dev volume. RUSTC_WRAPPER makes
   # cargo route through it automatically; unset per-project if a build dislikes
   # it.
+  #
+  # CARGO_BUILD_JOBS: cargo defaults to one job per vCPU (12), and every agent
+  # runs its own cargo, so three agents make 36 concurrent rustc/link jobs in
+  # 16 GiB (see OOM above). 6 caps three agents at 18 and halves a solo build's
+  # peak. Env beats any .cargo/config.toml `build.jobs`; `-j` still overrides.
   environment.sessionVariables = {
     RUSTC_WRAPPER = "sccache";
     SCCACHE_DIR = "/home/dev/.cache/sccache";
     SCCACHE_CACHE_SIZE = "30G";
+    CARGO_BUILD_JOBS = "6";
   };
 
   # ---- Docker (rootful; data on the persistent dev volume) -----------------

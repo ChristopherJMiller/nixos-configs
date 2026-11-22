@@ -2,7 +2,7 @@
 # your system.  Help is available in the configuration.nix(5) man page
 # and in the NixOS manual (accessible by running ‘nixos-help’).
 
-{ config, pkgs, ... }:
+{ config, lib, pkgs, ... }:
 
 {
   imports = [
@@ -273,6 +273,22 @@
     overrideStrategy = "asDropin";
     serviceConfig.OOMScoreAdjust = -900;
   };
+
+  # This store is the devbox guest's read-only lower /nix/store, over
+  # virtiofs. A file whose inode is swapped out from under the guest gives
+  # it ESTALE on that path until it drops the cached entry. The nightly
+  # `nix-store --optimise` (common/configuration.nix) does exactly that: it
+  # replaces each duplicate file with a hard link to the existing
+  # /nix/store/.links copy. On 2026-11-14 the 00:05 run relinked the
+  # previous day's paths, including the booted guest system, and the guest
+  # couldn't exec bash or sshd-session by morning (details in
+  # common/devbox/guest.nix by the store share). With auto-optimise-store,
+  # nix dedupes a path while adding it, before the guest can see it, so no
+  # later pass has anything left to relink. Paths added before this switch
+  # stay un-deduplicated. To reclaim that space, run `sudo nix-store
+  # --optimise` once while the devbox is down.
+  nix.settings.auto-optimise-store = true;
+  nix.optimise.automatic = lib.mkForce false;
 
   # devbox dev VM controls (off-by-default microVM; see common/devbox/).
   # `devvm-up` wakes it, its tailscale lights up, then RDP/SSH over the tailnet.
