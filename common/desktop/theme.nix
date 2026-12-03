@@ -16,7 +16,7 @@ let
   uiFont = (import ./ui.nix).font;
 
   inherit (osConfig.fleet.theme) accent;
-  Accent = lib.toUpper (lib.substring 0 1 accent) + lib.substring 1 (-1) accent;
+  Accent = lib.toSentenceCase accent;
   accentHex = lib.toUpper (import ../theme/palette.nix).${accent};
 
   # Plasma style: a full copy of Breeze (which follows the colour scheme)

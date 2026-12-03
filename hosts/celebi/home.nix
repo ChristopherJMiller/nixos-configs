@@ -11,7 +11,7 @@ pkgs-unstable:
 
 let
   stable-pkgs = with pkgs; [
-    # Social (Spotify comes from programs.spicetify in ./app-themes.nix)
+    # Social (Spotify comes from programs.spicetify in common/desktop/app-themes.nix)
     telegram-desktop
     signal-desktop
     mumble
@@ -135,7 +135,7 @@ let
 
   ];
 
-  # Discord (with Vencord) comes from ./discord.nix.
+  # Discord (with Vencord) comes from common/desktop/discord.nix.
   unstable-pkgs = with pkgs-unstable; [
     github-copilot-cli
     immich-cli
@@ -183,8 +183,8 @@ in
     ../../common/terminal.nix
     (import ../../common/ai-tools.nix pkgs-unstable)
     ./plasma.nix
-    (import ./app-themes.nix pkgs-unstable)
-    (import ./discord.nix pkgs-unstable)
+    (import ../../common/desktop/app-themes.nix pkgs-unstable)
+    (import ../../common/desktop/discord.nix pkgs-unstable)
     # PS3 games through RPCS3, each with its own launcher (see common/ps3/).
     # Also on rowlett. A host that already has the disc image (e.g. copied
     # from another machine) can skip the ~20 GB torrent by seeding the store:

@@ -88,4 +88,19 @@ extraMenu=$(ext celebi '{ home-manager.users.chris.fleet.desktop.systemMenu.extr
 check "system menu extras follow Shut Down" yes \
   "$(grep -qF '"text":"Shut Down…"},null,{"cmd":"c","icon":"w","text":"Windows"}]' <<<"$extraMenu" && echo yes)"
 
+# --- App themes follow the accent (celebi forced to another accent) -----------
+asAccent() { echo "({ lib, ... }: { fleet.theme.accent = lib.mkForce \"$1\"; })"; }
+ff=$(ext celebi "$(asAccent teal)" 'builtins.toJSON h.programs.firefox.policies.ExtensionSettings')
+check "firefox theme follows the accent" yes \
+  "$(grep -qF '{"{658bd4ed-c245-454a-8fd6-fd9de5e1b046}":' <<<"$ff" && grep -qF 'catppuccin_macchiato_teal.xpi' <<<"$ff" && echo yes)"
+check "element theme follows the accent" "custom-Catppuccin Macchiato (Teal)" \
+  "$(ext celebi "$(asAccent teal)" 'h.programs.element-desktop.settings.default_theme')"
+check "telegram palette follows the accent" true \
+  "$(ext celebi "$(asAccent teal)" 'builtins.toJSON (h.xdg.dataFile ? "themes/telegram/catppuccin-macchiato-teal.tdesktop-palette")')"
+check "vencord theme follows the accent" true \
+  "$(ext celebi "$(asAccent teal)" 'builtins.toJSON (h.xdg.configFile ? "Vencord/themes/catppuccin-macchiato-teal.theme.css")')"
+# Review Focus 1: an accent with no pinned assets fails naming itself.
+unpinned=$(nix eval --raw "$repo#nixosConfigurations.celebi" --apply "c: let h = (c.extendModules { modules = [ ($(asAccent sky)) ]; }).config.home-manager.users.chris; in builtins.toJSON h.programs.firefox.policies.ExtensionSettings" 2>&1 || true)
+check "unpinned accent names itself" yes "$(grep -q "no pinned .* for accent 'sky'" <<<"$unpinned" && echo yes)"
+
 [ "$fails" -eq 0 ] || { echo "$fails check(s) failed"; exit 1; }

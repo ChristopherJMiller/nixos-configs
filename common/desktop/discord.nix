@@ -1,18 +1,22 @@
-# Discord with Vencord and OpenASAR, the Catppuccin theme and a few Vencord
-# plugins switched on. Same ~/.config/discord as stock Discord, so the login
-# carries over. Client mods are against Discord's terms; enforcement for
-# this kind of mod is rare, but it's at the account's own risk.
+# Discord with Vencord and OpenASAR, the Catppuccin theme in the host's accent
+# and a few Vencord plugins switched on. Same ~/.config/discord as stock
+# Discord, so the login carries over. Client mods are against Discord's
+# terms; enforcement for this kind of mod is rare, but it's at the
+# account's own risk.
 pkgs-unstable:
 
 {
   lib,
+  osConfig,
   pkgs,
   vencord-latest,
   ...
 }:
 
 let
-  theme = "catppuccin-macchiato-mauve.theme.css";
+  # Catppuccin publishes every accent, so any fleet.theme.accent works.
+  inherit (osConfig.fleet.theme) accent;
+  theme = "catppuccin-macchiato-${accent}.theme.css";
 
   plugins = lib.genAttrs [
     "NoTrack" # block Discord's telemetry (always on in Vencord anyway)
@@ -41,12 +45,12 @@ in
 
   xdg.configFile."Vencord/themes/${theme}".text = ''
     /**
-     * @name Catppuccin Macchiato (Mauve)
+     * @name Catppuccin Macchiato (${lib.toSentenceCase accent})
      * @author catppuccin
      * @description Soothing pastel theme for Discord
      * @source https://github.com/catppuccin/discord
      */
-    @import url("https://catppuccin.github.io/discord/dist/catppuccin-macchiato-mauve.theme.css");
+    @import url("https://catppuccin.github.io/discord/dist/${theme}");
   '';
 
   # Vencord rewrites its own settings.json, so rather than owning the file,
