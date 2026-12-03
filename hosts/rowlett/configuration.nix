@@ -6,6 +6,9 @@
 
 {
   imports = [
+    # Glass desktop, system side (Catppuccin teal login, effects, fonts).
+    ../../common/desktop/nixos.nix
+
     # Include the results of the hardware scan.
     ./hardware-configuration.nix
 

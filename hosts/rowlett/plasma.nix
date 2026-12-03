@@ -1,0 +1,104 @@
+# rowlett's Plasma layout on the shared glass desktop (common/desktop), in
+# Catppuccin Macchiato teal (fleet.theme.accent, the Miku one): a top bar and
+# an auto-hiding dock on the main 1440p screen, one desktop (the screen is
+# big enough not to need more), and vicinae on Ctrl+Space. The wallpaper
+# stays the local center.jpg, outside the repo.
+{ lib, ... }:
+
+let
+  panels = import ../../common/desktop/panels.nix { inherit lib; };
+
+  # DP-2, the 1440p main screen; the other monitor gets no panels.
+  mainScreen = 0;
+in
+{
+  imports = [
+    ../../common/desktop
+    (import ../../common/plasma.nix {
+      extraFavorites = [
+        "chatgpt"
+        "com.anthropic.Claude"
+      ];
+      launchers = [ ];
+      virtualDesktops = 1;
+      # The physical Win key sits where Ctrl is expected (and vice versa),
+      # so Ctrl+Space below is pressed as Win+Space.
+      keyboardOptions = [ "ctrl:swap_lwin_lctl" ];
+      panels = [
+        (panels.topBar {
+          screen = mainScreen;
+          # Both are covered by the tailnet menu (Trayscale's own settings,
+          # Remmina via quick connect); they stay reachable in the tray
+          # overflow.
+          trayHidden = [
+            "dev.deedles.Trayscale"
+            "remmina-icon"
+          ];
+          # celebi's tray minus the laptop bits (battery, brightness), plus
+          # Night Light.
+          trayExtra = [
+            "org.kde.plasma.clipboard"
+            "org.kde.plasma.notifications"
+            "org.kde.plasma.cameraindicator"
+            "org.kde.plasma.manage-inputmethod"
+            "org.kde.plasma.devicenotifier"
+            "org.kde.plasma.mediacontroller"
+            "org.kde.plasma.volume"
+            "org.kde.plasma.printmanager"
+            "org.kde.plasma.networkmanagement"
+            "org.kde.kscreen"
+            "org.kde.plasma.keyboardindicator"
+            "org.kde.plasma.bluetooth"
+            "org.kde.plasma.keyboardlayout"
+            "org.kde.plasma.nightcolorcontrol"
+          ];
+        })
+        (panels.dock {
+          screen = mainScreen;
+          launchers = [
+            "preferred://browser"
+            "preferred://filemanager"
+            "file:///etc/profiles/per-user/chris/share/applications/kitty.desktop"
+            "file:///etc/profiles/per-user/chris/share/applications/code.desktop"
+            "file:///etc/profiles/per-user/chris/share/applications/spotify.desktop"
+            "file:///etc/profiles/per-user/chris/share/applications/discord.desktop"
+            "file:///etc/profiles/per-user/chris/share/applications/element-desktop.desktop"
+            "file:///etc/profiles/per-user/chris/share/applications/org.telegram.desktop.desktop"
+            "file:///etc/profiles/per-user/chris/share/applications/slack.desktop"
+          ];
+        })
+      ];
+    })
+  ];
+
+  fleet.desktop = {
+    # Local file, deliberately not copied into the (public) repo or store.
+    wallpaper = "/home/chris/Pictures/Wallpapers/center.jpg";
+    # No bare Meta tap: with the swapped keys that's the left Ctrl.
+    launcherKeys = [ "Ctrl+Space" ];
+    # rowlett is reached over tailscale (ssh, xrdp), so no on/off switch or
+    # exit nodes on its desktop.
+    tailnetMenu.controls = false;
+    # One desktop, so sessions open where you are (desktop = 0).
+    tailnetMenu.remotes = [
+      {
+        name = "devbox";
+        host = "devbox";
+        profile = "devbox.remmina";
+        port = 3389;
+        desktop = 0;
+        icon = "computer";
+        tailnet = true;
+      }
+      {
+        name = "mac-studio";
+        host = "mac-studio";
+        profile = "mac-studio.remmina";
+        port = 5900;
+        desktop = 0;
+        icon = "computer-apple";
+        tailnet = false;
+      }
+    ];
+  };
+}

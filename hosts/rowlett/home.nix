@@ -10,9 +10,7 @@ pkgs-unstable:
 
 let
   stable-pkgs = with pkgs; [
-    # Social
-    spotify
-    element-desktop
+    # Social (Spotify, Element and Discord come from common/desktop)
     telegram-desktop
     signal-desktop
     mumble
@@ -71,7 +69,6 @@ let
     nmap # A utility for network discovery and security auditing
     ipcalc # it is a calculator for the IPv4/v6 addresses
     chromium
-    firefox
     gh
     strawberry
 
@@ -136,7 +133,6 @@ let
   ];
 
   unstable-pkgs = with pkgs-unstable; [
-    discord
     github-copilot-cli
   ];
 
@@ -183,29 +179,11 @@ in
     # into the store from celebi's copy rather than torrented again.
     ../../common/ps3
     ../../common/ps3/lbp2.nix
-    (import ../../common/plasma.nix {
-      extraFavorites = [
-        "chatgpt"
-        "com.anthropic.Claude"
-      ];
-      wallpaper = "/home/chris/Pictures/Wallpapers/center.jpg";
-      launchers = [
-        "preferred://browser"
-        "preferred://filemanager"
-        "file:///etc/profiles/per-user/chris/share/applications/kitty.desktop"
-        "file:///etc/profiles/per-user/chris/share/applications/code.desktop"
-        "file:///etc/profiles/per-user/chris/share/applications/spotify.desktop"
-        "file:///etc/profiles/per-user/chris/share/applications/discord.desktop"
-        "file:///etc/profiles/per-user/chris/share/applications/element-desktop.desktop"
-        "file:///etc/profiles/per-user/chris/share/applications/org.telegram.desktop.desktop"
-        "file:///etc/profiles/per-user/chris/share/applications/slack.desktop"
-      ];
-      extraSystrayItems = [ "org.kde.plasma.nightcolorcontrol" ];
-      keyboardOptions = [ "ctrl:swap_lwin_lctl" ];
-      extraShortcuts = {
-        plasmashell."activate application launcher" = "Ctrl+Space";
-      };
-    })
+    # Glass Plasma desktop in Catppuccin teal (layout in ./plasma.nix), and
+    # the apps themed to match: Firefox, Spotify, Element, Telegram, Discord.
+    ./plasma.nix
+    (import ../../common/desktop/app-themes.nix pkgs-unstable)
+    (import ../../common/desktop/discord.nix pkgs-unstable)
   ];
 
   programs.ps3.enable = true;
@@ -218,9 +196,6 @@ in
 
   home.file.".face.icon".source = ../../common/icon.png;
   home.file.".local/bin/chrome".source = "${pkgs.chromium}/bin/chromium";
-  home.file.".config/discord/settings.json".text = builtins.toJSON {
-    SKIP_HOST_UPDATE = true;
-  };
   home.file.".config/libreoffice/user/config/catppuccin-macchiato-mauve.soc".source =
     ../../common/catppuccin-macchiato-mauve.soc;
 

@@ -103,4 +103,24 @@ check "vencord theme follows the accent" true \
 unpinned=$(nix eval --raw "$repo#nixosConfigurations.celebi" --apply "c: let h = (c.extendModules { modules = [ ($(asAccent sky)) ]; }).config.home-manager.users.chris; in builtins.toJSON h.programs.firefox.policies.ExtensionSettings" 2>&1 || true)
 check "unpinned accent names itself" yes "$(grep -q "no pinned .* for accent 'sky'" <<<"$unpinned" && echo yes)"
 
+# --- rowlett's Plasma desktop ---------------------------------------------------
+check "rowlett colour scheme" CatppuccinMacchiatoTealGlass "$(ev $row.programs.plasma.workspace.colorScheme)"
+check "rowlett sddm theme" catppuccin-macchiato-teal "$(ev nixosConfigurations.rowlett.config.services.displayManager.sddm.theme)"
+check "rowlett login keeps the plain background" null "$(evj nixosConfigurations.rowlett.config.fleet.desktop.loginBackground)"
+check "rowlett launcher keys" '["Ctrl+Space"]' "$(evj $row.fleet.desktop.launcherKeys)"
+check "rowlett no Meta tap" '""' "$(evj $row.programs.plasma.configFile.kwinrc.ModifierOnlyShortcuts.Meta.value)"
+check "rowlett one desktop" 1 "$(evj $row.programs.plasma.kwin.virtualDesktops.number)"
+check "rowlett panels on screen 0" '[0,0]' "$(evj $row.programs.plasma.panels --apply 'ps: map (p: p.screen) ps')"
+check "rowlett no pager" false "$(evj $row.programs.plasma.panels --apply 'ps: builtins.any (w: builtins.isAttrs w && w ? pager) (builtins.head ps).widgets')"
+check "rowlett tailnet controls" false "$(evj $row.fleet.desktop.tailnetMenu.controls)"
+check "rowlett remotes" '["devbox","mac-studio"]' "$(evj $row.fleet.desktop.tailnetMenu.remotes --apply 'rs: map (r: r.name) rs')"
+check "rowlett remotes stay on the desktop" '[0,0]' "$(evj $row.fleet.desktop.tailnetMenu.remotes --apply 'rs: map (r: r.desktop) rs')"
+check "rowlett wallpaper" /home/chris/Pictures/Wallpapers/center.jpg "$(ev $row.programs.plasma.workspace.wallpaper)"
+check "rowlett lock screen wallpaper" /home/chris/Pictures/Wallpapers/center.jpg "$(ev $row.programs.plasma.kscreenlocker.appearance.wallpaper)"
+check "rowlett vicinae accent" '#8BD5CA' "$(ev $row.programs.vicinae.themes.catppuccin-macchiato-teal.colors.core.accent)"
+check "rowlett no battery glass" false "$(evj $row.programs.plasma.configFile.powerdevilrc --apply 'p: p ? "AC/RunScript"')"
+check "rowlett firefox theme is teal" true "$(evj $row.programs.firefox.policies.ExtensionSettings --apply 's: s ? "{658bd4ed-c245-454a-8fd6-fd9de5e1b046}"')"
+check "rowlett element theme is teal" "custom-Catppuccin Macchiato (Teal)" "$(ev $row.programs.element-desktop.settings.default_theme)"
+check "rowlett no stray discord settings" false "$(evj $row.home.file --apply 'f: f ? ".config/discord/settings.json"')"
+
 [ "$fails" -eq 0 ] || { echo "$fails check(s) failed"; exit 1; }

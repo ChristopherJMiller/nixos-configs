@@ -200,13 +200,19 @@
               home-manager.backupFileExtension = "old";
 
               home-manager.users.chris = (import ./hosts/rowlett/home.nix pkgs-unstable);
-              home-manager.extraSpecialArgs = { inherit customPackages; };
+              home-manager.extraSpecialArgs = {
+                inherit customPackages;
+                # For the glass desktop's app themes (common/desktop).
+                spicePkgs = inputs.spicetify-nix.legacyPackages.${system};
+                vencord-latest = inputs.nixpkgs-latest.legacyPackages.${system}.vencord;
+              };
 
               # Optionally, use home-manager.extraSpecialArgs to pass arguments to home.nix
               home-manager.sharedModules = [
                 inputs.plasma-manager.homeModules.plasma-manager
                 inputs.vscode-server.homeModules.default
                 inputs.nix-flatpak.homeManagerModules.nix-flatpak
+                inputs.spicetify-nix.homeManagerModules.spicetify
               ];
             }
           ];
