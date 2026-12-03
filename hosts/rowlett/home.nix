@@ -177,6 +177,10 @@ in
     (import ../../common/ai-tools.nix pkgs-unstable)
     # XFCE panel for the xrdp session (Plasma stays the local desktop).
     ./xfce-panel.nix
+    # PS3 games through RPCS3 (see common/ps3/). The disc image was seeded
+    # into the store from celebi's copy rather than torrented again.
+    ../../common/ps3
+    ../../common/ps3/lbp2.nix
     (import ../../common/plasma.nix {
       extraFavorites = [
         "chatgpt"
@@ -201,6 +205,8 @@ in
       };
     })
   ];
+
+  programs.ps3.enable = true;
 
   home.username = "chris";
   home.homeDirectory = "/home/chris";

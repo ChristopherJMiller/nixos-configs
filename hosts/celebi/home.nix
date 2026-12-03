@@ -184,8 +184,10 @@ in
     (import ./app-themes.nix pkgs-unstable)
     (import ./discord.nix pkgs-unstable)
     # PS3 games through RPCS3, each with its own launcher (see common/ps3/).
-    # celebi-only for now: each host would torrent the ~20 GB disc images
-    # itself until there's a faster way to share them between machines.
+    # Also on rowlett. A host that already has the disc image (e.g. copied
+    # from another machine) can skip the ~20 GB torrent by seeding the store:
+    # rename the file to the iso derivation's name and run
+    # `nix-store --add-fixed sha1 <file>` (see fetchMinerva in lib.nix).
     ../../common/ps3
     ../../common/ps3/lbp2.nix
   ];
