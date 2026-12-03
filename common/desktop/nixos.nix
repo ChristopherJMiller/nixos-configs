@@ -14,6 +14,12 @@ let
   inherit (config.fleet.theme) accent;
 in
 {
+  options.fleet.desktop.cursorSize = lib.mkOption {
+    type = lib.types.ints.positive;
+    default = 20;
+    description = "Bibata cursor size on the login screen and in Plasma (./theme.nix).";
+  };
+
   options.fleet.desktop.loginBackground = lib.mkOption {
     type = lib.types.nullOr lib.types.path;
     default = null;
@@ -30,7 +36,7 @@ in
     services.displayManager.sddm.theme = "catppuccin-macchiato-${accent}";
     services.displayManager.sddm.settings.Theme = {
       CursorTheme = "Bibata-Modern-Classic";
-      CursorSize = 20;
+      CursorSize = cfg.cursorSize;
     };
 
     environment.systemPackages = with pkgs; [

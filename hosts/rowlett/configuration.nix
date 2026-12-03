@@ -43,6 +43,8 @@
 
   # Miku teal for every themed piece (celebi is mauve; see common/theme).
   fleet.theme.accent = "teal";
+  # Bibata at the size rowlett has always used (celebi: 20).
+  fleet.desktop.cursorSize = 24;
   # networking.wireless.enable = true;  # Enables wireless support via wpa_supplicant.
 
   # Set your time zone.
@@ -98,6 +100,21 @@
   #     edits apply on the next RDP login.
   services.xrdp.defaultWindowManager = "/run/current-system/sw/bin/xrdp-xfce-session";
   services.xrdp.openFirewall = true;
+
+  # The xrdp XFCE session (Catppuccin, common/xfce) and Plasma share one
+  # dconf. xfsettingsd copies XFCE's GTK theme into
+  # org.gnome.desktop.interface, which Plasma's Wayland GTK apps read ahead of
+  # the settings.ini kde-gtk-config writes, so they'd pick up whatever XFCE
+  # last set (it had already left Adwaita there). Pin and lock it to Breeze,
+  # which kde-gtk-config colours from the Plasma scheme; xfsettingsd's write
+  # then fails harmlessly, and XFCE's own (X11) apps still get their theme
+  # through XSETTINGS.
+  programs.dconf.profiles.user.databases = [
+    {
+      settings."org/gnome/desktop/interface".gtk-theme = "Breeze";
+      locks = [ "/org/gnome/desktop/interface/gtk-theme" ];
+    }
+  ];
   environment.systemPackages = [
     # Searchable app menu for the xrdp XFCE panel (common/xfce, via home.nix).
     pkgs.xfce4-whiskermenu-plugin
@@ -362,7 +379,8 @@
   # swap. KDE launches Firefox as a transient app-firefox@<uuid>.service;
   # template drop-ins apply to those. Raw unit text, not
   # systemd.user.services, because the latter injects Type=simple over KDE's
-  # own unit type. Only KDE launches are covered — `firefox` started from a
+  # own unit type. KDE launches and vicinae ones (via app-unit, see
+  # ./plasma.nix) are covered — `firefox` started from a
   # terminal lands in the terminal's scope.
   systemd.user.units."app-firefox@.service" = {
     overrideStrategy = "asDropin";

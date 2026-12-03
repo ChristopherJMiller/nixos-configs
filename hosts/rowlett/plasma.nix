@@ -3,10 +3,22 @@
 # an auto-hiding dock on the main 1440p screen, one desktop (the screen is
 # big enough not to need more), and vicinae on Ctrl+Space. The wallpaper
 # stays the local center.jpg, outside the repo.
-{ lib, ... }:
+{ lib, pkgs, ... }:
 
 let
   panels = import ../../common/desktop/panels.nix { inherit lib; };
+
+  # Launches each app in its own app-<program>@<random>.service, like
+  # Plasma's own launches, so the Firefox memory cap in configuration.nix
+  # also covers Firefox started from vicinae.
+  appUnit = pkgs.writeShellApplication {
+    name = "app-unit";
+    runtimeInputs = [
+      pkgs.systemd
+      pkgs.coreutils
+    ];
+    text = builtins.readFile ./app-unit.sh;
+  };
 
   # DP-2, the 1440p main screen; the other monitor gets no panels.
   mainScreen = 0;
@@ -70,6 +82,8 @@ in
       ];
     })
   ];
+
+  programs.vicinae.settings.providers.applications.preferences.launchPrefix = lib.getExe appUnit;
 
   fleet.desktop = {
     # Local file, deliberately not copied into the (public) repo or store.

@@ -207,7 +207,7 @@ in
     # Installed system-wide by ./nixos.nix so SDDM shares it.
     workspace.cursor = {
       theme = "Bibata-Modern-Classic";
-      size = 20;
+      size = osConfig.fleet.desktop.cursorSize;
     };
 
     # Lock screen on the desktop wallpaper; its colours and font already

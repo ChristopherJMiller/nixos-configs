@@ -164,4 +164,19 @@ check "rowlett whisker label in teal" yes \
 check "rowlett xfwm4 title bars rendered" yes \
   "$(ls "$themeOut/share/themes/catppuccin-macchiato-teal-xfce/xfwm4/"*.png >/dev/null 2>&1 && echo yes)"
 
+# --- Final review fixes -----------------------------------------------------------
+# xfsettingsd copies XFCE's GTK theme into dconf, which Plasma's (Wayland) GTK
+# apps read: rowlett pins it to Breeze there.
+check "rowlett dconf pins Plasma's GTK theme to Breeze" true \
+  "$(evj $rsys.programs.dconf.profiles.user.databases --apply 'ds: builtins.any (d: ((d.settings."org/gnome/desktop/interface".gtk-theme or null) == "Breeze") && builtins.elem "/org/gnome/desktop/interface/gtk-theme" d.locks) ds')"
+# vicinae launches get their own app-<name>@ unit, so the Firefox cap applies.
+check "rowlett vicinae launches through app-unit" yes \
+  "$(ev $row.programs.vicinae.settings.providers.applications.preferences.launchPrefix | grep -q '/bin/app-unit$' && echo yes)"
+check "celebi vicinae launch prefix untouched" false \
+  "$(evj $cel.programs.vicinae.settings --apply 's: s ? providers')"
+# Cursor size: rowlett keeps its 24, celebi its 20.
+check "rowlett plasma cursor 24" 24 "$(evj $row.programs.plasma.workspace.cursor.size)"
+check "rowlett login cursor 24" 24 "$(evj $rsys.services.displayManager.sddm.settings.Theme.CursorSize)"
+check "celebi plasma cursor 20" 20 "$(evj $cel.programs.plasma.workspace.cursor.size)"
+
 [ "$fails" -eq 0 ] || { echo "$fails check(s) failed"; exit 1; }
