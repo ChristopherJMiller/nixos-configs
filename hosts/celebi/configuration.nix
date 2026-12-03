@@ -8,6 +8,10 @@
 
 {
   imports = [
+    # Glass desktop, system side (login theme, effects, fonts). First, so its
+    # definitions merge where they sat when they lived in this file.
+    ../../common/desktop/nixos.nix
+
     # Include the results of the hardware scan.
     ./hardware-configuration.nix
 
@@ -111,14 +115,11 @@
     sddm.wayland.enable = true;
     sddm.wayland.compositor = "kwin";
     defaultSession = "plasma";
-    # Catppuccin Macchiato Mauve login (package below), on the desktop
-    # wallpaper with the Bibata cursor.
-    sddm.theme = "catppuccin-macchiato-mauve";
-    sddm.settings.Theme = {
-      CursorTheme = "Bibata-Modern-Classic";
-      CursorSize = 20;
-    };
   };
+
+  # Catppuccin login, cursor, fonts and the glass effects live in
+  # common/desktop/nixos.nix; the login screen sits on the desktop wallpaper.
+  fleet.desktop.loginBackground = ./wallpaper.png;
 
   services.desktopManager.plasma6.enable = true;
 
@@ -309,43 +310,7 @@
   environment.systemPackages = with pkgs; [
     freerdp
     remmina
-
-    # KWin effects for the glass look (enabled and tuned in ./plasma.nix):
-    # Better Blur DX or Glass (pick in ./plasma.nix) replaces the stock blur.
-    # Both are built against this system's KWin and only load into that
-    # exact version, so a KWin bump needs a relogin after the switch.
-    (customPackages pkgs).better-blur-dx
-    (customPackages pkgs).kwin-glass
-    # Glass Qt app style, selected in ./plasma.nix.
-    (customPackages pkgs).glass-style
-    # Darkly, for its window decoration (Breeze-style buttons, blurred title bar).
-    darkly
-
-    # Draws the translucent panel backgrounds (configured per panel in
-    # ./plasma.nix); its blur-behind needs the bundled QML plugin, so it goes
-    # here rather than in the user profile.
-    plasma-panel-colorizer
-
-    # Login screen and cursor; both need to be system-wide for SDDM to see
-    # them. The cursor is also set for the Plasma session in ./plasma.nix.
-    (catppuccin-sddm.override {
-      flavor = "macchiato";
-      accent = "mauve";
-      font = "Atkinson Hyperlegible Next";
-      fontSize = "11";
-      background = "${./wallpaper.png}";
-      loginBackground = true;
-      userIcon = true;
-    })
-    bibata-cursors
   ];
-
-  # Atkinson Hyperlegible Next (Braille Institute, built so look-alike
-  # letters stay distinct) as the UI and default sans font, ahead of the
-  # shared Noto Sans → Noto Color Emoji fallback chain, which supplies emoji
-  # and anything else it lacks. Must match uiFont in ./plasma.nix.
-  fonts.packages = [ pkgs.atkinson-hyperlegible-next ];
-  fonts.fontconfig.defaultFonts.sansSerif = lib.mkBefore [ "Atkinson Hyperlegible Next" ];
 
   # SSH: keys only, and only over the tailnet. celebi is a travelling laptop —
   # NixOS's default (password auth, port 22 opened on every interface) left it

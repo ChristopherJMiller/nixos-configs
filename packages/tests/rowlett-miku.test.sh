@@ -65,4 +65,9 @@ obsOut=$(nix build --no-link --print-out-paths "$obsDrv^out" 2>/dev/null)
 check "rowlett obsidian default accent is teal" yes \
   "$(grep -q '^\.ctp-accent-teal,$' "$obsOut/theme.css" 2>/dev/null && echo yes)"
 
+# --- Shared desktop, system side ---------------------------------------------
+check "celebi login background is its wallpaper" yes \
+  "$(ev nixosConfigurations.celebi.config.fleet.desktop.loginBackground --apply 'p: if p == null then "null" else baseNameOf p' | grep -q 'wallpaper.png' && echo yes)"
+check "celebi sddm theme" catppuccin-macchiato-mauve "$(ev nixosConfigurations.celebi.config.services.displayManager.sddm.theme)"
+
 [ "$fails" -eq 0 ] || { echo "$fails check(s) failed"; exit 1; }
