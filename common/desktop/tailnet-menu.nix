@@ -1,44 +1,77 @@
 # Tailnet menu for the top bar: a Tailscale mark that shows the connection
-# state, and a popup with one-click remote desktops (each on its own virtual
-# desktop, see the window rules in plasma.nix) plus the rest of the tailnet.
-# Installed as a user plasmoid directory; plasma.nix places it by its id.
-{ pkgs, ... }:
+# state, and a popup with one-click remote desktops (fleet.desktop.tailnetMenu
+# .remotes, each optionally on its own virtual desktop via the host's window
+# rules) plus the rest of the tailnet. With tailnetMenu.controls it also
+# switches tailscale on and off and picks exit nodes. Installed as a user
+# plasmoid directory; the host's panel places it by its id.
+{
+  config,
+  lib,
+  pkgs,
+  ...
+}:
 
 let
   id = "xyz.chrismiller.tailnet";
+  inherit (config.fleet.desktop.tailnetMenu) remotes controls;
 
-  # `desktop` matches the Remmina window rules in plasma.nix; 0 stays put.
-  # `tailnet = false` for hosts reached through a subnet route, which have
-  # no tailscale status of their own.
-  remotes = [
-    {
-      name = "devbox";
-      host = "devbox";
-      profile = "devbox.remmina";
-      port = 3389;
-      desktop = 2;
-      icon = "computer";
-      tailnet = true;
+  # The tailscale controls below are spliced into the popup only with
+  # `controls`. Each is written at depth 0; `nest` re-indents its later lines
+  # to the depth of the line it's spliced into (the first line takes that
+  # line's own indentation), so with controls the QML is unchanged.
+  nest = depth: block:
+    lib.concatStringsSep ("\n" + lib.strings.replicate depth " ") (
+      lib.splitString "\n" (lib.removeSuffix "\n" block)
+    );
+  control = depth: block: lib.optionalString controls (nest depth block);
+
+  # The QML comments are kept word for word (they land in main.qml).
+  onOffSwitch = ''
+    // On/off; works without sudo because celebi makes this user
+    // the tailscale operator (configuration.nix).
+    PlasmaComponents.Switch {
+        checked: root.connected
+        onToggled: root.runAndRefresh(root.tailscale + (checked ? " up" : " down"))
     }
-    {
-      name = "rowlett";
-      host = "rowlett";
-      profile = "rowlett.remmina";
-      port = 3389;
-      desktop = 3;
-      icon = "computer";
-      tailnet = true;
+  '';
+
+  exitNodes = ''
+    // Only shown when some device on the tailnet offers itself as an
+    // exit node.
+    SectionLabel {
+        visible: root.exitNodeOptions.length > 0
+        text: "Exit node"
     }
-    {
-      name = "mac-studio";
-      host = "mac-studio";
-      profile = "mac-studio.remmina";
-      port = 5900;
-      desktop = 0;
-      icon = "computer-apple";
-      tailnet = false;
+    Repeater {
+        model: root.exitNodeOptions.length > 0
+            ? [{ name: "None", exitNode: root.exitNode === null, online: true }].concat(root.exitNodeOptions)
+            : []
+        PlasmaComponents.ItemDelegate {
+            required property var modelData
+            Layout.fillWidth: true
+            enabled: modelData.online
+            icon.name: modelData.exitNode ? "checkmark" : ""
+            text: modelData.name
+            onClicked: root.runAndRefresh(root.tailscale + " set --exit-node="
+                + (modelData.name === "None" ? "" : modelData.name))
+        }
     }
-  ];
+  '';
+
+  trayscaleItem = ''
+    Kirigami.Separator {
+        Layout.fillWidth: true
+        Layout.topMargin: Kirigami.Units.smallSpacing
+    }
+    // Trayscale keeps running for exit nodes and up/down; its tray
+    // icon is tucked away in plasma.nix in favour of this menu.
+    PlasmaComponents.ItemDelegate {
+        Layout.fillWidth: true
+        icon.name: "configure"
+        text: "Exit nodes & settings…"
+        onClicked: root.run("${pkgs.trayscale}/bin/trayscale")
+    }
+  '';
 
   # Switch to the host's desktop, then connect unless a session to it is
   # already up (Remmina would otherwise open a second one).
@@ -270,34 +303,10 @@ let
                     text: root.connected ? root.selfName : "Off"
                     opacity: 0.8
                 }
-                // On/off; works without sudo because celebi makes this user
-                // the tailscale operator (configuration.nix).
-                PlasmaComponents.Switch {
-                    checked: root.connected
-                    onToggled: root.runAndRefresh(root.tailscale + (checked ? " up" : " down"))
-                }
+                ${control 12 onOffSwitch}
             }
 
-            // Only shown when some device on the tailnet offers itself as an
-            // exit node.
-            SectionLabel {
-                visible: root.exitNodeOptions.length > 0
-                text: "Exit node"
-            }
-            Repeater {
-                model: root.exitNodeOptions.length > 0
-                    ? [{ name: "None", exitNode: root.exitNode === null, online: true }].concat(root.exitNodeOptions)
-                    : []
-                PlasmaComponents.ItemDelegate {
-                    required property var modelData
-                    Layout.fillWidth: true
-                    enabled: modelData.online
-                    icon.name: modelData.exitNode ? "checkmark" : ""
-                    text: modelData.name
-                    onClicked: root.runAndRefresh(root.tailscale + " set --exit-node="
-                        + (modelData.name === "None" ? "" : modelData.name))
-                }
-            }
+            ${control 8 exitNodes}
 
             Kirigami.Separator { Layout.fillWidth: true }
             SectionLabel { text: "Remote desktops" }
@@ -366,18 +375,7 @@ let
                     }
                 }
             }
-            Kirigami.Separator {
-                Layout.fillWidth: true
-                Layout.topMargin: Kirigami.Units.smallSpacing
-            }
-            // Trayscale keeps running for exit nodes and up/down; its tray
-            // icon is tucked away in plasma.nix in favour of this menu.
-            PlasmaComponents.ItemDelegate {
-                Layout.fillWidth: true
-                icon.name: "configure"
-                text: "Exit nodes & settings…"
-                onClicked: root.run("${pkgs.trayscale}/bin/trayscale")
-            }
+            ${control 8 trayscaleItem}
 
             Item {
                 implicitHeight: Kirigami.Units.smallSpacing

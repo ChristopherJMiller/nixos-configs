@@ -1,7 +1,8 @@
-# celebi's Remmina setup, on top of the shared profiles in
-# common/remmina.nix: sessions open fullscreen (on their own desktop, see the
-# tailnet menu), passwords come from KWallet, and the app itself is dark with
-# no tab bar for single sessions.
+# The glass desktop's Remmina setup, on top of the shared profiles in
+# common/remmina.nix: sessions open fullscreen (on their own desktop where
+# the host has window rules for it, see the tailnet menu), passwords come
+# from KWallet, and the app itself is dark with no tab bar for single
+# sessions.
 { lib, pkgs, ... }:
 
 let

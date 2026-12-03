@@ -1,8 +1,9 @@
 # A Mac-style system menu for the top-left of the top bar: a snowflake that
-# drops down About / Settings / btop and the session actions. Installed as a
+# drops down About / Settings / btop and the session actions, then any
+# host entries from fleet.desktop.systemMenu.extraEntries. Installed as a
 # directory (Plasma refuses plasmoid files symlinked in one by one, which is
-# what a plain home.file does); plasma.nix places it by its id.
-{ pkgs, ... }:
+# what a plain home.file does); the host's panel places it by its id.
+{ config, pkgs, ... }:
 
 let
   id = "xyz.chrismiller.systemmenu";
@@ -109,7 +110,7 @@ let
             spacing: 0
 
             Repeater {
-                model: ${builtins.toJSON entries}
+                model: ${builtins.toJSON (entries ++ config.fleet.desktop.systemMenu.extraEntries)}
                 delegate: Loader {
                     required property var modelData
                     Layout.fillWidth: true

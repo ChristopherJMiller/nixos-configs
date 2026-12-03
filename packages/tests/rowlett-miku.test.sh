@@ -70,4 +70,22 @@ check "celebi login background is its wallpaper" yes \
   "$(ev nixosConfigurations.celebi.config.fleet.desktop.loginBackground --apply 'p: if p == null then "null" else baseNameOf p' | grep -q 'wallpaper.png' && echo yes)"
 check "celebi sddm theme" catppuccin-macchiato-mauve "$(ev nixosConfigurations.celebi.config.services.displayManager.sddm.theme)"
 
+# --- Shared desktop, home-manager side ----------------------------------------
+check "celebi tailnet controls default" true "$(ev $cel.fleet.desktop.tailnetMenu.controls --apply builtins.toJSON)"
+check "celebi launcher keys" '["Meta","Meta+Space"]' "$(evj $cel.fleet.desktop.launcherKeys)"
+check "celebi battery glass" true "$(ev $cel.fleet.desktop.glass.batteryProfiles --apply builtins.toJSON)"
+check "celebi system menu has no extras" '[]' "$(evj $cel.fleet.desktop.systemMenu.extraEntries)"
+
+# What a host setting these would get: celebi with one module added.
+ext() { # ext <host> <module> <expr over that host's home config `h`>
+  ev "nixosConfigurations.$1" --apply "c: let h = (c.extendModules { modules = [ ($2) ]; }).config.home-manager.users.chris; in $3"
+}
+qml() { echo "h.xdg.dataFile.\"plasma/plasmoids/xyz.chrismiller.$1\".source.mainQml"; }
+noControls=$(ext celebi '{ home-manager.users.chris.fleet.desktop.tailnetMenu.controls = false; }' "$(qml tailnet)")
+check "tailnet controls off: no switch, exit nodes or Trayscale" yes \
+  "$(grep -q 'Remote desktops' <<<"$noControls" && ! grep -q 'Switch\|Exit node\|trayscale' <<<"$noControls" && echo yes)"
+extraMenu=$(ext celebi '{ home-manager.users.chris.fleet.desktop.systemMenu.extraEntries = [ null { text = "Windows"; icon = "w"; cmd = "c"; } ]; }' "$(qml systemmenu)")
+check "system menu extras follow Shut Down" yes \
+  "$(grep -qF '"text":"Shut Down…"},null,{"cmd":"c","icon":"w","text":"Windows"}]' <<<"$extraMenu" && echo yes)"
+
 [ "$fails" -eq 0 ] || { echo "$fails check(s) failed"; exit 1; }
