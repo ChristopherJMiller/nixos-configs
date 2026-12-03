@@ -1,4 +1,4 @@
-{ lib, pkgs, ... }:
+{ lib, pkgs, osConfig, ... }:
 
 let
   # Install upstream release assets, not the unbuilt TypeScript sources.
@@ -29,8 +29,10 @@ let
   '';
 
   # Catppuccin theme. Its flavor and accent are normally picked through the
-  # Style Settings plugin; patch the CSS so Macchiato + Mauve (the system
-  # palette) apply by default, while Style Settings classes still override.
+  # Style Settings plugin; patch the CSS so Macchiato + the host's accent (the
+  # system palette, fleet.theme.accent) apply by default, while Style
+  # Settings classes still override.
+  accent = osConfig.fleet.theme.accent;
   catppuccinVersion = "0.4.52";
   catppuccinAsset = releaseAsset "catppuccin/obsidian" catppuccinVersion;
   catppuccin = pkgs.runCommand "obsidian-catppuccin-${catppuccinVersion}" { } ''
@@ -38,7 +40,7 @@ let
     cp ${catppuccinAsset "manifest.json" "sha256-vjbS8zhQZ1NPowSQZ7GXqKjZBfpk5ypIOHvRWQw4JHk="} "$out/manifest.json"
     sed \
       -e 's/^\.theme-dark\.ctp-macchiato {$/.theme-dark.ctp-macchiato,\nbody.theme-dark:not(.ctp-frappe):not(.ctp-mocha) {/' \
-      -e 's/^\.ctp-accent-mauve {$/.ctp-accent-mauve,\nbody:not(.ctp-full-palette):not([class*="ctp-accent-"]) {/' \
+      -e 's/^\.ctp-accent-${accent} {$/.ctp-accent-${accent},\nbody:not(.ctp-full-palette):not([class*="ctp-accent-"]) {/' \
       ${catppuccinAsset "theme.css" "sha256-bBMwcArgB39cedlQqQF5pC53eHIp3hJ25cvloEjlcu0="} > "$out/theme.css"
     grep -q 'body.theme-dark:not(.ctp-frappe)' "$out/theme.css"
     grep -q 'body:not(.ctp-full-palette)' "$out/theme.css"

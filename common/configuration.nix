@@ -1,6 +1,9 @@
 { config, lib, pkgs, ... }:
 
 {
+  # fleet.theme.accent: per-host Catppuccin accent (default mauve).
+  imports = [ ./theme ];
+
   # Enable networking
   networking.networkmanager.enable = true;
   systemd.services.NetworkManager-wait-online.enable = false;

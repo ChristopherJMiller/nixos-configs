@@ -3,28 +3,15 @@
   config,
   lib,
   pkgs,
+  osConfig,
   ...
 }:
 let
   inherit (import ./zsh.nix) zsh;
   inherit (import ./kitty.nix) kitty;
-  colors = {
-    base = "#24273a";
-    surface0 = "#363a4f";
-    surface1 = "#494d64";
-    surface2 = "#5b6078";
-    overlay0 = "#6e738d";
-    subtext0 = "#a5adcb";
-    text = "#cad3f5";
-    mauve = "#c6a0f6";
-    pink = "#f5bde6";
-    peach = "#f5a97f";
-    blue = "#8aadf4";
-    lavender = "#b7bdf8";
-    green = "#a6da95";
-    red = "#ed8796";
-    yellow = "#eed49f";
-  };
+  # Catppuccin Macchiato; the accent is per host (fleet.theme.accent).
+  colors = import ./theme/palette.nix;
+  accent = colors.${osConfig.fleet.theme.accent};
   preview = ''
     if [[ -d $realpath ]]; then
       ${lib.getExe pkgs.eza} --all --color=always --group-directories-first -- "$realpath"
@@ -48,8 +35,11 @@ in
   programs.readline = (import ./bash.nix).readline;
   programs.tmux = (import ./tmux.nix).tmux;
 
+  # terminal-prompt.zsh is written in mauve; it follows the host accent.
   home.file.".p10k.zsh".text =
-    builtins.readFile ./p10k.zsh + "\n" + builtins.readFile ./terminal-prompt.zsh;
+    builtins.readFile ./p10k.zsh
+    + "\n"
+    + builtins.replaceStrings [ colors.mauve ] [ accent ] (builtins.readFile ./terminal-prompt.zsh);
 
   programs.zsh = zsh // {
     dotDir = config.home.homeDirectory;
@@ -128,7 +118,7 @@ in
       tab_bar_margin_width = 6;
       tab_bar_margin_height = "4 4";
       tab_bar_background = colors.base;
-      active_tab_foreground = colors.mauve;
+      active_tab_foreground = accent;
       active_tab_background = colors.surface0;
       active_tab_font_style = "bold";
       inactive_tab_foreground = colors.subtext0;
@@ -161,12 +151,12 @@ in
       bg = colors.base;
       "fg+" = colors.text;
       "bg+" = colors.surface0;
-      hl = colors.mauve;
-      "hl+" = colors.mauve;
-      prompt = colors.mauve;
-      pointer = colors.mauve;
+      hl = accent;
+      "hl+" = accent;
+      prompt = accent;
+      pointer = accent;
       marker = colors.green;
-      spinner = colors.mauve;
+      spinner = accent;
       header = colors.subtext0;
       info = colors.subtext0;
       border = colors.surface1;
@@ -193,7 +183,7 @@ in
       dark = true;
       navigate = true;
       line-numbers = true;
-      file-style = "bold ${colors.mauve}";
+      file-style = "bold ${accent}";
       file-decoration-style = "none";
       hunk-header-style = "file line-number syntax";
       hunk-header-decoration-style = "none";

@@ -1,6 +1,6 @@
 pkgs-unstable:
 
-{ pkgs, customPackages, ... }:
+{ pkgs, customPackages, osConfig, ... }:
 
 let
   stable-pkgs = with pkgs; [
@@ -110,6 +110,7 @@ let
 
   claude-code-config = import ../../common/claude-code.nix pkgs-unstable;
   fastmail = import ../../common/fastmail.nix {
+    inherit (osConfig.fleet.theme) accent;
     inherit pkgs;
     inherit (customPackages pkgs) betterbird;
   };

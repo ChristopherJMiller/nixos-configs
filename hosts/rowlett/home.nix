@@ -4,6 +4,7 @@ pkgs-unstable:
   config,
   pkgs,
   customPackages,
+  osConfig,
   ...
 }:
 
@@ -152,6 +153,7 @@ let
   claude-code-config = import ../../common/claude-code.nix pkgs-unstable;
   happy-coder-pkg = pkgs.callPackage ../../packages/happy-coder { };
   fastmail = import ../../common/fastmail.nix {
+    inherit (osConfig.fleet.theme) accent;
     inherit pkgs;
     inherit (customPackages pkgs) betterbird;
   };

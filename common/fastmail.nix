@@ -1,4 +1,10 @@
-{ pkgs, betterbird, ... }:
+{
+  pkgs,
+  betterbird,
+  # Catppuccin accent for the Thunderbird theme (pass fleet.theme.accent).
+  accent ? "mauve",
+  ...
+}:
 
 let
   # Obfuscated to reduce bot scraping
@@ -135,22 +141,37 @@ let
     }
   '';
 
-  # Official Catppuccin Macchiato (Mauve) theme add-on; the userChrome above
-  # covers the remaining chrome. Thunderbird extensions install under
-  # Firefox's app ID in home-manager's layout.
+  # Official Catppuccin Macchiato theme add-on in the host's accent
+  # (fleet.theme.accent); the userChrome above covers the remaining chrome.
+  # Thunderbird extensions install under Firefox's app ID in home-manager's
+  # layout, each file named after the add-on's own ID (one per accent, from
+  # its manifest.json). Pin another accent here before a host uses it.
+  themes = {
+    mauve = {
+      id = "{353b22c0-f6d4-5913-ae10-87bbcd9abdd4}";
+      hash = "sha256-KzYS0s3RpZ7nvh6kph3Ync0ProIcR82sy64cqxuwHwE=";
+    };
+    teal = {
+      id = "{d3f3abb5-21aa-57fd-80e3-a9a1887b1d16}";
+      hash = "sha256-ipuKM+Y+70TVEZvgWGftAtlej11qGV5XFgOjqczTuPI=";
+    };
+  };
+  theme =
+    themes.${accent}
+      or (throw "common/fastmail.nix: no pinned Catppuccin Thunderbird theme for accent '${accent}'");
   catppuccinTheme =
     let
       rev = "575ab278460137dba10c1a23d00af0bc583fe509";
     in
-    pkgs.runCommand "thunderbird-catppuccin-macchiato-mauve" { } ''
+    pkgs.runCommand "thunderbird-catppuccin-macchiato-${accent}" { } ''
       dir="$out/share/mozilla/extensions/{ec8030f7-c20a-464f-9b0e-13a3a9e97384}"
       mkdir -p "$dir"
       cp ${
         pkgs.fetchurl {
-          url = "https://raw.githubusercontent.com/catppuccin/thunderbird/${rev}/themes/macchiato/macchiato-mauve.xpi";
-          hash = "sha256-KzYS0s3RpZ7nvh6kph3Ync0ProIcR82sy64cqxuwHwE=";
+          url = "https://raw.githubusercontent.com/catppuccin/thunderbird/${rev}/themes/macchiato/macchiato-${accent}.xpi";
+          inherit (theme) hash;
         }
-      } "$dir/{353b22c0-f6d4-5913-ae10-87bbcd9abdd4}.xpi"
+      } "$dir/${theme.id}.xpi"
     '';
 
   # Extension policies for force-installing addons

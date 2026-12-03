@@ -34,6 +34,9 @@
   boot.binfmt.emulatedSystems = [ "aarch64-linux" ];
 
   networking.hostName = "rowlett"; # Define your hostname.
+
+  # Miku teal for every themed piece (celebi is mauve; see common/theme).
+  fleet.theme.accent = "teal";
   # networking.wireless.enable = true;  # Enables wireless support via wpa_supplicant.
 
   # Set your time zone.

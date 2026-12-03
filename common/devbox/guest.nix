@@ -36,7 +36,14 @@ let
   gpg = "${config.programs.gnupg.package}/bin/gpg";
 in
 {
-  imports = [ ./tailnets.nix ];
+  imports = [
+    ./tailnets.nix
+    ../theme
+  ];
+
+  # Green, so a devbox session never passes for celebi (mauve) or rowlett
+  # (teal) inside a fullscreen remote window.
+  fleet.theme.accent = "green";
 
   networking.hostName = "devbox";
   system.stateVersion = "25.11";
