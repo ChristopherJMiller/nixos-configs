@@ -134,4 +134,34 @@ check "system menu offers Restart to Windows" '[null,{"cmd":"restart-to-windows"
   "$(evj $row.fleet.desktop.systemMenu.extraEntries)"
 check "celebi has no Windows service" false "$(evj nixosConfigurations.celebi.config.systemd.services --apply 's: s ? reboot-to-windows')"
 
+# --- XFCE: rowlett's xrdp session and devbox's desktop --------------------------
+dh=$dev.home-manager.users.dev
+check "rowlett xfce theme" catppuccin-macchiato-teal-xfce "$(ev "$row.xfconf.settings.xsettings.\"Net/ThemeName\"")"
+check "devbox xfce theme" catppuccin-macchiato-green-xfce "$(ev "$dh.xfconf.settings.xsettings.\"Net/ThemeName\"")"
+check "rowlett xfwm4 theme" catppuccin-macchiato-teal-xfce "$(ev "$row.xfconf.settings.xfwm4.\"general/theme\"")"
+check "rowlett leaves GTK to Plasma" false "$(evj $row.gtk.enable)"
+check "rowlett no pointerCursor" true "$(evj $row.home.pointerCursor --apply 'x: x == null')"
+check "devbox keeps managing GTK" catppuccin-macchiato-green-xfce "$(ev $dh.gtk.theme.name)"
+check "rowlett compositing off" false "$(evj "$row.xfconf.settings.xfwm4.\"general/use_compositing\"")"
+check "devbox label" devbox "$(ev $dh.fleet.xfce.label)"
+check "rowlett label" rowlett "$(ev $row.fleet.xfce.label)"
+panelXml() { ev "$1.xdg.configFile.\"xfce4/xfconf/xfce-perchannel-xml/xfce4-panel.xml\".text"; }
+rp=$(panelXml $row)
+check "rowlett whisker button says rowlett" yes \
+  "$(grep -q '<property name="button-title" type="string" value="rowlett"/>' <<<"$rp" && grep -q 'value="nix-snowflake-white"' <<<"$rp" && echo yes)"
+check "rowlett panels: top bar and dock" yes \
+  "$(grep -q 'value="p=6;x=0;y=0"' <<<"$rp" && grep -q 'value="p=8;x=0;y=0"' <<<"$rp" && echo yes)"
+check "devbox whisker button says devbox" yes \
+  "$(panelXml $dh | grep -q '<property name="button-title" type="string" value="devbox"/>' && echo yes)"
+check "devbox launchers" '["chromium.desktop","firefox.desktop","kitty.desktop","thunar.desktop","xfce4-screenshooter.desktop","xfce4-taskmanager.desktop","zeditor.desktop"]' \
+  "$(evj $dh.xdg.configFile --apply 'f: builtins.sort builtins.lessThan (map baseNameOf (builtins.filter (n: builtins.match "xfce4/panel/launcher-.*" n != null) (builtins.attrNames f)))')"
+themeOut=$(nix build --no-link --print-out-paths "$repo#$row.fleet.xfce.themePackage" 2>/dev/null)
+css=$themeOut/share/themes/catppuccin-macchiato-teal-xfce/gtk-3.0
+check "rowlett panel accent line (light and dark css)" yes \
+  "$(grep -qF '#panel-1 { border-bottom: 2px solid #8bd5ca; }' "$css/gtk.css" 2>/dev/null && grep -qF '#panel-1 { border-bottom: 2px solid #8bd5ca; }' "$css/gtk-dark.css" 2>/dev/null && echo yes)"
+check "rowlett whisker label in teal" yes \
+  "$(grep -qF '#whiskermenu-button label { color: #8bd5ca; font-weight: bold; }' "$css/gtk-dark.css" 2>/dev/null && echo yes)"
+check "rowlett xfwm4 title bars rendered" yes \
+  "$(ls "$themeOut/share/themes/catppuccin-macchiato-teal-xfce/xfwm4/"*.png >/dev/null 2>&1 && echo yes)"
+
 [ "$fails" -eq 0 ] || { echo "$fails check(s) failed"; exit 1; }

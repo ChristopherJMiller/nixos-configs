@@ -173,8 +173,9 @@ in
     ../../common/remmina.nix
     ../../common/terminal.nix
     (import ../../common/ai-tools.nix pkgs-unstable)
-    # XFCE panel for the xrdp session (Plasma stays the local desktop).
-    ./xfce-panel.nix
+    # XFCE for the xrdp session (Plasma stays the local desktop): the shared
+    # look and panels in teal, themed through xsettings only.
+    ../../common/xfce
     # PS3 games through RPCS3 (see common/ps3/). The disc image was seeded
     # into the store from celebi's copy rather than torrented again.
     ../../common/ps3
@@ -187,6 +188,13 @@ in
   ];
 
   programs.ps3.enable = true;
+
+  # xrdp session's bottom panel (common/xfce); GTK stays with Plasma.
+  fleet.xfce.launchers = [
+    { name = "Firefox"; exec = "firefox"; icon = "firefox"; }
+    { name = "Files"; exec = "thunar"; icon = "org.xfce.thunar"; }
+    { name = "Kitty"; exec = "kitty"; icon = "kitty"; }
+  ];
 
   home.username = "chris";
   home.homeDirectory = "/home/chris";

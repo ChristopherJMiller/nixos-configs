@@ -60,7 +60,8 @@ in
     (import ../ai-tools.nix pkgs-unstable)
     ./desktop.nix
     ./browser.nix
-    ./xfce-panel.nix
+    # Shared XFCE look and panels (green here, from fleet.theme.accent).
+    ../xfce
     (import ./zed.nix pkgs-unstable)
     # fj CLI + realliance OAuth client ID + FJ_FALLBACK_HOST; the matching git
     # credential helper is in guest.nix's /etc/gitconfig.
@@ -70,6 +71,20 @@ in
   home.username = "dev";
   home.homeDirectory = "/home/dev";
   home.stateVersion = "25.11";
+
+  # Bottom panel launchers (common/xfce); the label defaults to "devbox".
+  fleet.xfce = {
+    manageGtk = true;
+    launchers = [
+      { name = "Kitty"; exec = "kitty"; icon = "kitty"; }
+      { name = "Firefox"; exec = "firefox"; icon = "firefox"; }
+      { name = "Zed"; exec = "zeditor"; icon = "zed"; }
+      { name = "Files"; exec = "thunar"; icon = "org.xfce.thunar"; }
+      { name = "Chromium"; exec = "chromium"; icon = "chromium"; }
+      { name = "System Monitor"; exec = "xfce4-taskmanager"; icon = "org.xfce.taskmanager"; }
+      { name = "Screenshot"; exec = "xfce4-screenshooter"; icon = "org.xfce.screenshooter"; }
+    ];
+  };
 
   # Shared user CLAUDE.md extended with the devbox-specific tips above. Pi
   # links ~/.pi/agent/CLAUDE.md to it (common/pi.nix), so no AGENTS.md here:

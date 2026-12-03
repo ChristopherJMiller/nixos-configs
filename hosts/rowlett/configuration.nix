@@ -99,7 +99,7 @@
   services.xrdp.defaultWindowManager = "/run/current-system/sw/bin/xrdp-xfce-session";
   services.xrdp.openFirewall = true;
   environment.systemPackages = [
-    # Searchable app menu for the xrdp XFCE panel (./xfce-panel.nix in home).
+    # Searchable app menu for the xrdp XFCE panel (common/xfce, via home.nix).
     pkgs.xfce4-whiskermenu-plugin
     (pkgs.writeShellScriptBin "xrdp-xfce-session" ''
       unset WAYLAND_DISPLAY

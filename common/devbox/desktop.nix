@@ -1,94 +1,10 @@
-# Catppuccin Macchiato/Mauve, matching the shared terminal and celebi.
-{ config, pkgs, ... }:
-let
-  themeName = "catppuccin-macchiato-mauve-standard";
-
-  # catppuccin-gtk 1.0.3 ships xfwm4/themerc but none of the title-bar PNGs:
-  # build.py copies them from patches/xfwm4/generated/, a dir only its
-  # separate inkscape script (generate_assets.py) creates, and from the wrong
-  # path at that (missing sources/). xfwm4 accepts a themerc-only theme and
-  # draws windows with NO title bar, buttons or border. Render them here the
-  # way that script does: Colloid's dark xfwm4 SVG with the title-bar greys
-  # swapped for Macchiato base (focused) and mantle (unfocused).
-  themePackage =
-    (pkgs.catppuccin-gtk.override {
-      variant = "macchiato";
-      accents = [ "mauve" ];
-    }).overrideAttrs
-      (old: {
-        nativeBuildInputs = old.nativeBuildInputs ++ [ pkgs.inkscape ];
-        postInstall = (old.postInstall or "") + ''
-          export HOME=$TMPDIR
-          svg=$TMPDIR/xfwm4-assets.svg
-          ids=sources/colloid/src/assets/xfwm4/assets.txt
-          sed -e 's/#242424/#24273a/g' -e 's/#2c2c2c/#1e2030/g' \
-            sources/patches/xfwm4/assets-dark.svg > $svg
-          for screen in :96 -hdpi:144 -xhdpi:192; do
-            dir=$out/share/themes/${themeName}''${screen%%:*}/xfwm4
-            actions=
-            for id in $(cat $ids); do
-              actions+="export-id:$id;export-id-only;export-dpi:''${screen##*:};"
-              actions+="export-filename:$dir/$id.png;export-do;"
-            done
-            inkscape --actions="$actions" $svg
-            # inkscape exits 0 even when an export fails.
-            [ "$(ls $dir/*.png | wc -l)" -eq "$(wc -w < $ids)" ]
-          done
-        '';
-      });
-in
+# devbox's XFCE session, beyond the shared look and panels in common/xfce
+# (themed in devbox's green accent there): no screen locking or blanking
+# (RDP), no session ssh-agent, kitty and Firefox as the preferred apps, and
+# Clipman in the tray.
+{ ... }:
 {
-  gtk = {
-    enable = true;
-    font = {
-      name = "Atkinson Hyperlegible Next";
-      package = pkgs.atkinson-hyperlegible-next;
-      size = 11;
-    };
-    theme = {
-      name = themeName;
-      package = themePackage;
-    };
-    iconTheme = {
-      name = "Papirus-Dark";
-      package = pkgs.catppuccin-papirus-folders.override {
-        flavor = "macchiato";
-        accent = "mauve";
-      };
-    };
-    gtk3.extraConfig.gtk-application-prefer-dark-theme = true;
-    gtk4 = {
-      theme = config.gtk.theme;
-      extraConfig.gtk-application-prefer-dark-theme = true;
-    };
-  };
-
-  home.pointerCursor = {
-    name = "Bibata-Modern-Classic";
-    package = pkgs.bibata-cursors;
-    size = 24;
-    gtk.enable = true;
-    x11.enable = true;
-  };
-
-  # xfsettingsd owns the GTK theme in XFCE; GTK settings.ini alone loses to it.
   xfconf.settings = {
-    xsettings = {
-      "Net/ThemeName" = themeName;
-      "Net/IconThemeName" = "Papirus-Dark";
-      "Gtk/FontName" = "Atkinson Hyperlegible Next 11";
-      "Gtk/MonospaceFontName" = "JetBrainsMono Nerd Font 11";
-      "Gtk/CursorThemeName" = "Bibata-Modern-Classic";
-      "Gtk/CursorThemeSize" = 24;
-    };
-    xfwm4 = {
-      "general/theme" = themeName;
-      "general/title_font" = "Atkinson Hyperlegible Next Bold 11";
-      # Window menu left; minimise, maximise, close right (xfwm4's default).
-      "general/button_layout" = "O|HMC";
-      # RDP renders directly; compositing adds work and can leave stale frames.
-      "general/use_compositing" = false;
-    };
     xfce4-screensaver = {
       "saver/enabled" = false;
       "saver/idle-activation/enabled" = false;
@@ -124,5 +40,18 @@ in
     X-XFCE-Binaries=kitty;
     X-XFCE-Commands=kitty;
     X-XFCE-CommandsWithParameter=kitty -e %s;
+  '';
+
+  # Clipman as a standalone tray daemon — the panel *plugin* "clipman"
+  # doesn't load on current XFCE, so run the daemon and let it live in the
+  # systray instead. Clipboard history works the same.
+  xdg.configFile."autostart/xfce4-clipman.desktop".text = ''
+    [Desktop Entry]
+    Type=Application
+    Name=Clipman
+    Exec=xfce4-clipman
+    Terminal=false
+    StartupNotify=false
+    X-XFCE-Autostart-enabled=true
   '';
 }

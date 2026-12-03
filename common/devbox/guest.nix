@@ -575,7 +575,7 @@ in
     gh
     # Firefox comes via programs.firefox so ./tailnets.nix can attach a PAC;
     # Kitty and Chromium are provided by Home Manager.
-    # desktop apps + panel plugins (launchers wired up in ./xfce-panel.nix)
+    # desktop apps + panel plugins (launchers wired up in ./home.nix, panels in ../xfce)
     thunar # file manager ("directory")
     xfce4-whiskermenu-plugin # searchable app menu
     xfce4-taskmanager # system monitor (resource-capped VM)
