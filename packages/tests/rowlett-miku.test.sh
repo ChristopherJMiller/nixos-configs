@@ -123,4 +123,15 @@ check "rowlett firefox theme is teal" true "$(evj $row.programs.firefox.policies
 check "rowlett element theme is teal" "custom-Catppuccin Macchiato (Teal)" "$(ev $row.programs.element-desktop.settings.default_theme)"
 check "rowlett no stray discord settings" false "$(evj $row.home.file --apply 'f: f ? ".config/discord/settings.json"')"
 
+# --- Restart to Windows (local session only) -----------------------------------
+rsys=nixosConfigurations.rowlett.config
+pk=$(ev $rsys.security.polkit.extraConfig)
+check "polkit: only the local active session may start it" yes \
+  "$(grep -q '"reboot-to-windows.service"' <<<"$pk" && grep -q 'subject.local && subject.active' <<<"$pk" && grep -q 'polkit.Result.NO' <<<"$pk" && echo yes)"
+check "windows service is a oneshot" oneshot "$(ev $rsys.systemd.services.reboot-to-windows.serviceConfig.Type)"
+check "windows service isn't started at boot" '[]' "$(evj $rsys.systemd.services.reboot-to-windows.wantedBy)"
+check "system menu offers Restart to Windows" '[null,{"cmd":"restart-to-windows","icon":"distributor-logo-windows","text":"Restart to Windows…"}]' \
+  "$(evj $row.fleet.desktop.systemMenu.extraEntries)"
+check "celebi has no Windows service" false "$(evj nixosConfigurations.celebi.config.systemd.services --apply 's: s ? reboot-to-windows')"
+
 [ "$fails" -eq 0 ] || { echo "$fails check(s) failed"; exit 1; }

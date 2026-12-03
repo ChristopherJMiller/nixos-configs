@@ -76,6 +76,16 @@ in
     wallpaper = "/home/chris/Pictures/Wallpapers/center.jpg";
     # No bare Meta tap: with the swapped keys that's the left Ctrl.
     launcherKeys = [ "Ctrl+Space" ];
+    # Set apart from Restart…/Shut Down…, since it takes devbox down until
+    # someone boots NixOS again (./windows-boot).
+    systemMenu.extraEntries = [
+      null
+      {
+        text = "Restart to Windows…";
+        icon = "distributor-logo-windows";
+        cmd = "restart-to-windows";
+      }
+    ];
     # rowlett is reached over tailscale (ssh, xrdp), so no on/off switch or
     # exit nodes on its desktop.
     tailnetMenu.controls = false;

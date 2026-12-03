@@ -16,6 +16,9 @@
     ../../common/configuration.nix
     ../../common/sddm-avatar.nix
     ../../common/cowork.nix
+
+    # "Restart to Windows" (BootNext), from the local Plasma session only.
+    ./windows-boot
   ];
 
   # Bootloader.

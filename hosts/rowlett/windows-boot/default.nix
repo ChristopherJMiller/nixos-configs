@@ -1,0 +1,88 @@
+# "Restart to Windows": boots Windows once through the firmware's BootNext,
+# so the next restart after that is back in NixOS. Only from rowlett's own
+# Plasma session: that also takes devbox down, and nothing comes back until
+# someone at the machine boots NixOS again, so polkit refuses it from SSH or
+# xrdp outright (no password prompt). The firmware entry is looked up by its
+# label every time (./find-entry.sh): a renumbered entry still works, and a
+# missing or duplicated one stops before anything reboots.
+#
+# Started from the snowflake menu (hosts/rowlett/plasma.nix) or the
+# launcher's "Windows" entry, both via `restart-to-windows`, which asks
+# first.
+{ pkgs, ... }:
+
+let
+  unit = "reboot-to-windows.service";
+  icon = "distributor-logo-windows";
+
+  findEntry = pkgs.writeShellApplication {
+    name = "windows-boot-entry";
+    runtimeInputs = [ pkgs.efibootmgr ];
+    text = builtins.readFile ./find-entry.sh;
+  };
+
+  restartToWindows = pkgs.writeShellApplication {
+    name = "restart-to-windows";
+    runtimeInputs = [
+      pkgs.kdePackages.kdialog
+      pkgs.systemd
+    ];
+    text = ''
+      kdialog --title "Restart to Windows" --continue-label "Restart" --warningcontinuecancel \
+        $'Restart rowlett into Windows now?\n\ndevbox stops too, and both stay offline until rowlett boots NixOS again.' \
+        || exit 0
+      if ! systemctl start ${unit}; then
+        kdialog --title "Restart to Windows" --error \
+          "rowlett didn't restart: the Windows boot entry couldn't be set. See journalctl -u ${unit}."
+        exit 1
+      fi
+    '';
+  };
+in
+{
+  systemd.services.reboot-to-windows = {
+    description = "Restart into Windows once (firmware BootNext)";
+    # Without the default Conflicts=shutdown.target, the reboot it starts
+    # doesn't cancel its own start job, so `systemctl start` reports success.
+    unitConfig.DefaultDependencies = false;
+    path = [
+      pkgs.efibootmgr
+      pkgs.systemd
+    ];
+    serviceConfig.Type = "oneshot";
+    # errexit: a failed lookup or efibootmgr call never reaches the reboot.
+    script = ''
+      set -euo pipefail
+      entry=$(${findEntry}/bin/windows-boot-entry)
+      echo "BootNext → Boot$entry (Windows Boot Manager)"
+      efibootmgr --bootnext "$entry" >/dev/null
+      systemctl reboot
+    '';
+  };
+
+  security.polkit.extraConfig = ''
+    // Restart to Windows: chris may start it without a password, but only
+    // from the local, active session at rowlett (not SSH or xrdp).
+    polkit.addRule(function (action, subject) {
+      if (action.id == "org.freedesktop.systemd1.manage-units" &&
+          action.lookup("unit") == "${unit}" &&
+          action.lookup("verb") == "start" && subject.user == "chris") {
+        return (subject.local && subject.active) ? polkit.Result.YES : polkit.Result.NO;
+      }
+    });
+  '';
+
+  environment.systemPackages = [
+    restartToWindows
+    # Plasma only: the XFCE (xrdp) session can't use it anyway.
+    (pkgs.makeDesktopItem {
+      name = "restart-to-windows";
+      desktopName = "Windows";
+      comment = "Restart into Windows";
+      inherit icon;
+      exec = "restart-to-windows";
+      categories = [ "System" ];
+      onlyShowIn = [ "KDE" ];
+    })
+  ];
+}
