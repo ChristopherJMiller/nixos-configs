@@ -31,6 +31,12 @@ in
   };
 
   config = {
+    # Fixes logins that end in a black screen (why: ../../packages/sddm-patched).
+    # mkForce because the plasma6 module sets the stock package outright.
+    services.displayManager.sddm.package = lib.mkForce (
+      import ../../packages/sddm-patched { inherit pkgs; }
+    );
+
     # Catppuccin Macchiato login in the host's accent (package below), with
     # the Bibata cursor.
     services.displayManager.sddm.theme = "catppuccin-macchiato-${accent}";
