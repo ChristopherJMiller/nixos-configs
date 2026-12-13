@@ -1,8 +1,8 @@
 # meloetta's NixOS disk: the 2 TB XG7000. The 1 TB NE-1TB is Windows' own and
 # deliberately absent here, so disko (nixos-anywhere, or a manual
-# `disko --mode destroy,format,mount`) never touches it. Windows gets its own
-# ESP on that drive (install it with this one disconnected), so Windows
-# Setup and updates never write to NixOS's ESP.
+# `disko --mode destroy,format,mount`) never touches it. Windows has its own
+# ESP on that drive, so Windows and its updates never write to NixOS's ESP
+# (installed from NixOS: ./windows/README.md, "Reinstalling").
 #
 #   p1  ESP, 2 GB, vfat → /boot. Room for ~15 lanzaboote UKIs (signed
 #       kernel + initrd images, ~50–100 MB each) once Secure Boot is on.
