@@ -38,10 +38,12 @@ let
   # Shared by the boot check and relink-tpm, which both run as root.
   common = ''
     # Does the TPM key slot unlock the disk right now? Opens nothing: a test
-    # through systemd's own libcryptsetup token plugin.
+    # through systemd's own libcryptsetup token plugin. nixpkgs' cryptsetup
+    # loads token plugins from the library search path, not a directory
+    # (relative-token-path.patch; it ignores --external-tokens-path).
     tpm_unlocks() {
-      cryptsetup open --test-passphrase --token-only --token-type systemd-tpm2 \
-        --external-tokens-path ${config.systemd.package}/lib/cryptsetup \
+      LD_LIBRARY_PATH=${config.systemd.package}/lib/cryptsetup \
+        cryptsetup open --test-passphrase --token-only --token-type systemd-tpm2 \
         ${device} >/dev/null 2>&1
     }
 
