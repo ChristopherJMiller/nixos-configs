@@ -14,6 +14,8 @@
     ./hardware-configuration.nix
     # Partitions and filesystems (nixos-anywhere formats from this).
     ./disko.nix
+    # Prompts when the disk needs the YubiKey or the passphrase.
+    ./disk-unlock.nix
 
     # Include Common Configuration Options
     ../../common/configuration.nix

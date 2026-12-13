@@ -62,8 +62,10 @@ in
               # Skip dm-crypt's workqueues: lower latency on NVMe.
               bypassWorkqueues = true;
               # Unlock order (systemd-cryptsetup drops each method as it
-              # fails): TPM, silent; then the YubiKey (FIDO2: PIN + touch,
-              # waits ~30 s to be plugged in); then the recovery passphrase.
+              # fails): TPM, silent; then the YubiKey (FIDO2: PIN, then touch
+              # once it blinks; only seen in a port on the PC itself, not the
+              # desk hub); then the recovery passphrase. Prompts, waiting
+              # and retries: ./disk-unlock.nix.
               crypttabExtraOpts = [
                 "tpm2-device=auto"
                 "fido2-device=auto"
