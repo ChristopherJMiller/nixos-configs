@@ -9,11 +9,14 @@
 # Started from the snowflake menu (hosts/meloetta/plasma.nix) or the
 # launcher's "Windows" entry, both via `restart-to-windows`, which asks
 # first.
-{ pkgs, ... }:
+{ config, pkgs, ... }:
 
 let
   unit = "reboot-to-windows.service";
   icon = "distributor-logo-windows";
+  esp = config.boot.loader.efi.efiSysMountPoint;
+  # NixOS's ESP is partition 1 of this disk (../disko.nix).
+  disk = config.disko.devices.disk.main.device;
 
   findEntry = pkgs.writeShellApplication {
     name = "windows-boot-entry";
@@ -63,8 +66,11 @@ in
   # Windows Setup and feature updates move "Windows Boot Manager" to the
   # front of BootOrder. Every NixOS boot puts systemd-boot's "Linux Boot
   # Manager" (lanzaboote keeps that label) back in front, so a plain restart
-  # keeps landing in NixOS. BootNext above is separate and unaffected. A
-  # missing or duplicated entry only logs; nothing is rewritten then.
+  # keeps landing in NixOS. BootNext above is separate and unaffected.
+  # The firmware may delete the entry while its disk is unplugged (as for the
+  # Windows install), leaving only F11's fallback "UEFI OS" entry; a missing
+  # entry is then recreated, first in BootOrder (efibootmgr --create puts it
+  # there). Duplicated entries only log; nothing is rewritten then.
   systemd.services.nixos-first-in-bootorder = {
     description = "Keep NixOS first in the firmware BootOrder";
     wantedBy = [ "multi-user.target" ];
@@ -73,7 +79,19 @@ in
     serviceConfig.Type = "oneshot";
     script = ''
       set -euo pipefail
-      linux=$(${findEntry}/bin/windows-boot-entry "Linux Boot Manager") || exit 0
+      if ! linux=$(${findEntry}/bin/windows-boot-entry "Linux Boot Manager" 2>&1); then
+        echo "$linux"
+        case $linux in
+          *'no "Linux Boot Manager"'*) ;;
+          *) exit 0 ;;
+        esac
+        [ -e ${esp}/EFI/systemd/systemd-bootx64.efi ] || exit 0
+        efibootmgr --create --disk ${disk} --part 1 \
+          --label "Linux Boot Manager" \
+          --loader '\EFI\systemd\systemd-bootx64.efi' >/dev/null
+        echo "Recreated \"Linux Boot Manager\" (ESP on ${disk}), first in BootOrder"
+        exit 0
+      fi
       order=$(efibootmgr | sed -nE 's/^BootOrder: //p')
       [ "''${order%%,*}" = "$linux" ] && exit 0
       rest=$(tr ',' '\n' <<<"$order" | grep -vix "$linux" | paste -sd, -) || true

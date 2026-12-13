@@ -12,6 +12,9 @@
     # Declarative partitioning; nixos-anywhere formats meloetta from it.
     disko.url = "github:nix-community/disko";
     disko.inputs.nixpkgs.follows = "nixpkgs";
+    # Secure Boot on meloetta: signed systemd-boot and unified kernel images.
+    lanzaboote.url = "github:nix-community/lanzaboote/v1.2.0";
+    lanzaboote.inputs.nixpkgs.follows = "nixpkgs";
     plasma-manager.url = "github:pjones/plasma-manager";
     plasma-manager.inputs.nixpkgs.follows = "nixpkgs";
     plasma-manager.inputs.home-manager.follows = "home-manager";
@@ -230,7 +233,10 @@
         in
         {
           rowlett = deskHost "rowlett" [ ];
-          meloetta = deskHost "meloetta" [ inputs.disko.nixosModules.disko ];
+          meloetta = deskHost "meloetta" [
+            inputs.disko.nixosModules.disko
+            inputs.lanzaboote.nixosModules.lanzaboote
+          ];
 
           wailmer = nixpkgs.lib.nixosSystem {
             inherit system;

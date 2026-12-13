@@ -24,9 +24,32 @@
     ./windows-boot
   ];
 
-  # Bootloader. Plain systemd-boot until the Secure Boot keys exist on this
-  # machine; lanzaboote (signed systemd-boot + UKIs) replaces it then.
-  boot.loader.systemd-boot.enable = true;
+  # Bootloader: lanzaboote, i.e. systemd-boot and unified kernel images
+  # signed with meloetta's own Secure Boot keys. It writes systemd-boot to
+  # the same path, so the firmware's "Linux Boot Manager" entry is unchanged.
+  # The keys live in /var/lib/sbctl (root only) and are made on this machine:
+  # the first switch with lanzaboote installs unsigned images and creates the
+  # keys (generate-sb-keys), then prepare-sb-auto-enroll re-signs everything
+  # and stages PK/KEK/db on the ESP. On the next boot systemd-boot writes them
+  # into the firmware, which must still be in Setup Mode. Microsoft's keys
+  # (2011 and 2023 CAs) go in alongside: Windows' boot manager and the
+  # RX 6600's option ROM are signed with them, and without them the card
+  # shows nothing once Secure Boot is on.
+  #
+  # Enrolling changes PCR7, so the TPM unlock fails until it is re-enrolled
+  # (YubiKey meanwhile); and the Secure Boot toggle in the firmware setup
+  # decides whether the keys are enforced.
+  boot.loader.systemd-boot.enable = lib.mkForce false;
+  # No kernel command line editing at the menu (lanzaboote reads this): the
+  # TPM unlocks the disk unattended, so `init=/bin/sh` would be a root shell.
+  boot.loader.systemd-boot.editor = false;
+  boot.lanzaboote = {
+    enable = true;
+    pkiBundle = "/var/lib/sbctl";
+    autoGenerateKeys.enable = true;
+    # Reboot by hand: the enrolling boot wants someone at the desk.
+    autoEnrollKeys.enable = true;
+  };
   boot.loader.efi.canTouchEfiVariables = true;
   # Menu hidden, as on celebi: hold Space at power-on for older generations.
   # Windows has its own ESP and boots through its firmware entry
@@ -196,6 +219,8 @@
     }
   ];
   environment.systemPackages = [
+    # `sbctl status` / `sudo sbctl verify`: Secure Boot state and signatures.
+    pkgs.sbctl
     # Searchable app menu for the xrdp XFCE panel (common/xfce, via home.nix).
     pkgs.xfce4-whiskermenu-plugin
     (pkgs.writeShellScriptBin "xrdp-xfce-session" ''
