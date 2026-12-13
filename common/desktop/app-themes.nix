@@ -94,8 +94,30 @@ in
 
   programs.element-desktop = {
     enable = true;
-    # Unstable: stable's electron isn't in the binary cache.
-    package = pkgs-unstable.element-desktop;
+    # Unstable: stable's electron isn't in the binary cache. Its launcher
+    # LD_PRELOADs unstable's sqlcipher (for search), and everything Element
+    # starts inherits that, including xdg-open → kde-open. The system's
+    # kde-open is on stable's older glibc, so it died loading that sqlcipher
+    # ("GLIBC_2.44 not found"), the browser never opened, and sign-in (which
+    # goes through the browser now) stalled while the web app worked.
+    # Electron opens links with the first xdg-open on PATH: this one drops
+    # the preload and hands over to the system's.
+    package =
+      let
+        xdgOpen = pkgs.writeShellScriptBin "xdg-open" ''
+          unset LD_PRELOAD
+          exec ${pkgs.xdg-utils}/bin/xdg-open "$@"
+        '';
+      in
+      pkgs.symlinkJoin {
+        name = "element-desktop-${pkgs-unstable.element-desktop.version}";
+        paths = [ pkgs-unstable.element-desktop ];
+        nativeBuildInputs = [ pkgs.makeWrapper ];
+        postBuild = ''
+          wrapProgram $out/bin/element-desktop --prefix PATH : ${xdgOpen}/bin
+        '';
+        inherit (pkgs-unstable.element-desktop) meta;
+      };
     settings = {
       setting_defaults = {
         custom_themes = [ elementTheme ];
