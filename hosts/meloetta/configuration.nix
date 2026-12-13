@@ -16,6 +16,8 @@
     ./disko.nix
     # Prompts when the disk needs the YubiKey or the passphrase.
     ./disk-unlock.nix
+    # After a Secure Boot change: notice, notify, `relink-tpm`.
+    ./tpm-relink.nix
 
     # Include Common Configuration Options
     ../../common/configuration.nix
