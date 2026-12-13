@@ -21,6 +21,15 @@ let
       ];
       accent = colors.peach;
     };
+    meloetta = {
+      name = "meloetta"; # Aria Forme, pokeget's default
+      number = 648;
+      types = [
+        "normal"
+        "psychic"
+      ];
+      accent = colors.teal; # its hair, and the host's accent
+    };
     wailmer = {
       name = "wailmer";
       number = 320;
