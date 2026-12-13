@@ -9,6 +9,9 @@
     home-manager.inputs.nixpkgs.follows = "nixpkgs";
     microvm.url = "github:microvm-nix/microvm.nix";
     microvm.inputs.nixpkgs.follows = "nixpkgs";
+    # Declarative partitioning; nixos-anywhere formats meloetta from it.
+    disko.url = "github:nix-community/disko";
+    disko.inputs.nixpkgs.follows = "nixpkgs";
     plasma-manager.url = "github:pjones/plasma-manager";
     plasma-manager.inputs.nixpkgs.follows = "nixpkgs";
     plasma-manager.inputs.home-manager.follows = "home-manager";
@@ -149,138 +152,149 @@
           ];
         };
 
-      nixosConfigurations = {
-        rowlett = nixpkgs.lib.nixosSystem {
-          system = "x86_64-linux";
-          specialArgs = { inherit customPackages; };
-          modules = [
-            ./hosts/rowlett/configuration.nix
-            # ardourCacheModule
+      nixosConfigurations =
+        let
+          # The desk machine: rowlett, and meloetta, which replaces it. Each
+          # is its hosts/<name>/ config plus the devbox microVM and
+          # home-manager with the glass desktop; extraModules is per host.
+          deskHost =
+            name: extraModules:
+            nixpkgs.lib.nixosSystem {
+              system = "x86_64-linux";
+              specialArgs = { inherit customPackages; };
+              modules = [
+                ./hosts/${name}/configuration.nix
+                # ardourCacheModule
 
-            # devbox dev VM — off-by-default qemu microVM (see common/devbox/).
-            # Fully-declarative: rebuilds/restarts with `nixos-rebuild switch`,
-            # but autostart=false keeps it out of boot. Start with `devvm-up`.
-            microvm.nixosModules.host
-            {
-              microvm.vms.devbox = {
-                autostart = false;
-                config = {
-                  imports = [
-                    ./common/devbox/guest.nix
-                    home-manager.nixosModules.home-manager
-                    {
-                      home-manager.useGlobalPkgs = true;
-                      home-manager.useUserPackages = true;
-                      home-manager.backupFileExtension = "old";
-                      # xfconfd rewrites its channel files atomically (temp +
-                      # rename), which turns the home-manager symlink for
-                      # xfce4-panel.xml into a regular file every session. HM
-                      # backs that up to `.old` and relinks — but the SECOND
-                      # time, its pre-flight check refuses to clobber the
-                      # existing `.old` and aborts activation BEFORE linking
-                      # anything, on every boot thereafter. That is how the
-                      # guest silently ran the Jul-30 dev home (zplug prompt,
-                      # no tmux.conf…) for weeks while every rebuild "worked".
-                      # This makes the check a warning: the declarative config
-                      # always wins at boot, which is the point of this VM.
-                      home-manager.overwriteBackup = true;
-                      home-manager.users.dev = import ./common/devbox/home.nix pkgs-unstable;
-                    }
+                # devbox dev VM — off-by-default qemu microVM (see common/devbox/).
+                # Fully-declarative: rebuilds/restarts with `nixos-rebuild switch`,
+                # but autostart=false keeps it out of boot. Start with `devvm-up`.
+                microvm.nixosModules.host
+                {
+                  microvm.vms.devbox = {
+                    autostart = false;
+                    config = {
+                      imports = [
+                        ./common/devbox/guest.nix
+                        home-manager.nixosModules.home-manager
+                        {
+                          home-manager.useGlobalPkgs = true;
+                          home-manager.useUserPackages = true;
+                          home-manager.backupFileExtension = "old";
+                          # xfconfd rewrites its channel files atomically (temp +
+                          # rename), which turns the home-manager symlink for
+                          # xfce4-panel.xml into a regular file every session. HM
+                          # backs that up to `.old` and relinks — but the SECOND
+                          # time, its pre-flight check refuses to clobber the
+                          # existing `.old` and aborts activation BEFORE linking
+                          # anything, on every boot thereafter. That is how the
+                          # guest silently ran the Jul-30 dev home (zplug prompt,
+                          # no tmux.conf…) for weeks while every rebuild "worked".
+                          # This makes the check a warning: the declarative config
+                          # always wins at boot, which is the point of this VM.
+                          home-manager.overwriteBackup = true;
+                          home-manager.users.dev = import ./common/devbox/home.nix pkgs-unstable;
+                        }
+                      ];
+                    };
+                  };
+                }
+
+                # make home-manager as a module of nixos
+                # so that home-manager configuration will be deployed automatically when executing `nixos-rebuild switch`
+                home-manager.nixosModules.home-manager
+                {
+                  home-manager.useGlobalPkgs = true;
+                  home-manager.useUserPackages = true;
+                  home-manager.backupFileExtension = "old";
+
+                  home-manager.users.chris = (import ./hosts/${name}/home.nix pkgs-unstable);
+                  home-manager.extraSpecialArgs = {
+                    inherit customPackages;
+                    # For the glass desktop's app themes (common/desktop).
+                    spicePkgs = inputs.spicetify-nix.legacyPackages.${system};
+                    vencord-latest = inputs.nixpkgs-latest.legacyPackages.${system}.vencord;
+                  };
+
+                  # Optionally, use home-manager.extraSpecialArgs to pass arguments to home.nix
+                  home-manager.sharedModules = [
+                    inputs.plasma-manager.homeModules.plasma-manager
+                    inputs.vscode-server.homeModules.default
+                    inputs.nix-flatpak.homeManagerModules.nix-flatpak
+                    inputs.spicetify-nix.homeManagerModules.spicetify
                   ];
+                }
+              ]
+              ++ extraModules;
+            };
+        in
+        {
+          rowlett = deskHost "rowlett" [ ];
+          meloetta = deskHost "meloetta" [ inputs.disko.nixosModules.disko ];
+
+          wailmer = nixpkgs.lib.nixosSystem {
+            inherit system;
+            specialArgs = { inherit customPackages; };
+            modules = [
+              ./hosts/wailmer/configuration.nix
+              # ardourCacheModule
+
+              # make home-manager as a module of nixos
+              # so that home-manager configuration will be deployed automatically when executing `nixos-rebuild switch`
+              home-manager.nixosModules.home-manager
+              {
+                home-manager.useGlobalPkgs = true;
+                home-manager.useUserPackages = true;
+                home-manager.backupFileExtension = "old";
+
+                # Pass the configured unstable packages here
+                home-manager.users.chris = (import ./hosts/wailmer/home.nix pkgs-unstable);
+                home-manager.extraSpecialArgs = { inherit customPackages; };
+
+                # Optionally, use home-manager.extraSpecialArgs to pass arguments to home.nix
+                home-manager.sharedModules = [
+                  inputs.plasma-manager.homeModules.plasma-manager
+                  inputs.vscode-server.homeModules.default
+                ];
+              }
+            ];
+          };
+
+          celebi = nixpkgs.lib.nixosSystem {
+            inherit system;
+            specialArgs = { inherit customPackages; };
+            modules = [
+              ./hosts/celebi/configuration.nix
+
+              # Framework 13 AMD 7040 hardware optimizations
+              nixos-hardware.nixosModules.framework-13-7040-amd
+
+              # make home-manager as a module of nixos
+              # so that home-manager configuration will be deployed automatically when executing `nixos-rebuild switch`
+              home-manager.nixosModules.home-manager
+              {
+                home-manager.useGlobalPkgs = true;
+                home-manager.useUserPackages = true;
+                home-manager.backupFileExtension = "old";
+
+                # Pass the configured unstable packages here
+                home-manager.users.chris = (import ./hosts/celebi/home.nix pkgs-unstable);
+                home-manager.extraSpecialArgs = {
+                  inherit customPackages;
+                  spicePkgs = inputs.spicetify-nix.legacyPackages.${system};
+                  vencord-latest = inputs.nixpkgs-latest.legacyPackages.${system}.vencord;
                 };
-              };
-            }
 
-            # make home-manager as a module of nixos
-            # so that home-manager configuration will be deployed automatically when executing `nixos-rebuild switch`
-            home-manager.nixosModules.home-manager
-            {
-              home-manager.useGlobalPkgs = true;
-              home-manager.useUserPackages = true;
-              home-manager.backupFileExtension = "old";
-
-              home-manager.users.chris = (import ./hosts/rowlett/home.nix pkgs-unstable);
-              home-manager.extraSpecialArgs = {
-                inherit customPackages;
-                # For the glass desktop's app themes (common/desktop).
-                spicePkgs = inputs.spicetify-nix.legacyPackages.${system};
-                vencord-latest = inputs.nixpkgs-latest.legacyPackages.${system}.vencord;
-              };
-
-              # Optionally, use home-manager.extraSpecialArgs to pass arguments to home.nix
-              home-manager.sharedModules = [
-                inputs.plasma-manager.homeModules.plasma-manager
-                inputs.vscode-server.homeModules.default
-                inputs.nix-flatpak.homeManagerModules.nix-flatpak
-                inputs.spicetify-nix.homeManagerModules.spicetify
-              ];
-            }
-          ];
+                # Optionally, use home-manager.extraSpecialArgs to pass arguments to home.nix
+                home-manager.sharedModules = [
+                  inputs.plasma-manager.homeModules.plasma-manager
+                  inputs.vscode-server.homeModules.default
+                  inputs.nix-flatpak.homeManagerModules.nix-flatpak
+                  inputs.spicetify-nix.homeManagerModules.spicetify
+                ];
+              }
+            ];
+          };
         };
-
-        wailmer = nixpkgs.lib.nixosSystem {
-          inherit system;
-          specialArgs = { inherit customPackages; };
-          modules = [
-            ./hosts/wailmer/configuration.nix
-            # ardourCacheModule
-
-            # make home-manager as a module of nixos
-            # so that home-manager configuration will be deployed automatically when executing `nixos-rebuild switch`
-            home-manager.nixosModules.home-manager
-            {
-              home-manager.useGlobalPkgs = true;
-              home-manager.useUserPackages = true;
-              home-manager.backupFileExtension = "old";
-
-              # Pass the configured unstable packages here
-              home-manager.users.chris = (import ./hosts/wailmer/home.nix pkgs-unstable);
-              home-manager.extraSpecialArgs = { inherit customPackages; };
-
-              # Optionally, use home-manager.extraSpecialArgs to pass arguments to home.nix
-              home-manager.sharedModules = [
-                inputs.plasma-manager.homeModules.plasma-manager
-                inputs.vscode-server.homeModules.default
-              ];
-            }
-          ];
-        };
-
-        celebi = nixpkgs.lib.nixosSystem {
-          inherit system;
-          specialArgs = { inherit customPackages; };
-          modules = [
-            ./hosts/celebi/configuration.nix
-
-            # Framework 13 AMD 7040 hardware optimizations
-            nixos-hardware.nixosModules.framework-13-7040-amd
-
-            # make home-manager as a module of nixos
-            # so that home-manager configuration will be deployed automatically when executing `nixos-rebuild switch`
-            home-manager.nixosModules.home-manager
-            {
-              home-manager.useGlobalPkgs = true;
-              home-manager.useUserPackages = true;
-              home-manager.backupFileExtension = "old";
-
-              # Pass the configured unstable packages here
-              home-manager.users.chris = (import ./hosts/celebi/home.nix pkgs-unstable);
-              home-manager.extraSpecialArgs = {
-                inherit customPackages;
-                spicePkgs = inputs.spicetify-nix.legacyPackages.${system};
-                vencord-latest = inputs.nixpkgs-latest.legacyPackages.${system}.vencord;
-              };
-
-              # Optionally, use home-manager.extraSpecialArgs to pass arguments to home.nix
-              home-manager.sharedModules = [
-                inputs.plasma-manager.homeModules.plasma-manager
-                inputs.vscode-server.homeModules.default
-                inputs.nix-flatpak.homeManagerModules.nix-flatpak
-                inputs.spicetify-nix.homeManagerModules.spicetify
-              ];
-            }
-          ];
-        };
-      };
     };
 }
