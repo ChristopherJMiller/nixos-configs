@@ -242,7 +242,7 @@ in
   #  "Xft.dpi" = 172;
   #};
 
-  # git config (no signing, HTTPS-via-gh) lives in ../../common/git.nix.
+  # git config (no signing, SSH preferred) lives in ../../common/git.nix.
 
   # Packages that should be installed to the user profile.
   home.packages =
