@@ -105,6 +105,10 @@ in
     pkgs-unstable.jujutsu
   ]
   ++ (with pkgs; [
+    # Unlocked repos (luma-homeops…) call a bare `git-crypt` as a required
+    # filter, so git fails in them without it on PATH. Keys: ~/Fastmail/Keys
+    # on the hosts.
+    git-crypt
     ripgrep
     jq
     yq-go
