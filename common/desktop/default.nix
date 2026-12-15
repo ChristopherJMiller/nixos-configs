@@ -3,7 +3,7 @@
 # translucency, vicinae as the launcher, and the system and tailnet menus for
 # the top bar. Each host lays out its own panels with ./panels.nix. The system
 # half (login, effects, fonts) is ./nixos.nix.
-{ lib, ... }:
+{ config, lib, ... }:
 
 let
   inherit (lib) mkOption types;
@@ -18,9 +18,42 @@ in
   ];
 
   options.fleet.desktop = {
+    wallpaperDir = mkOption {
+      type = types.str;
+      default = "${config.home.homeDirectory}/Pictures/Wallpapers/current";
+      defaultText = lib.literalExpression ''"''${config.home.homeDirectory}/Pictures/Wallpapers/current"'';
+      description = ''
+        Where a host's wallpapers live: a folder in the home directory, never
+        the repo or the store (the repo is public, and most wallpaper art
+        can't be redistributed). It holds `landscape.png` and `portrait.png`,
+        usually symlinks into a project folder beside it
+        (~/Pictures/Wallpapers/<project>/), so changing wallpaper is
+        repointing a link and logging in again (or running
+        ~/.local/share/plasma-manager/run_all.sh), with no rebuild.
+      '';
+    };
+
     wallpaper = mkOption {
       type = types.str;
-      description = "Desktop and lock screen wallpaper (a path or URL Plasma can read).";
+      default = "${config.fleet.desktop.wallpaperDir}/landscape.png";
+      defaultText = lib.literalExpression ''"''${config.fleet.desktop.wallpaperDir}/landscape.png"'';
+      description = ''
+        Desktop wallpaper for landscape screens, and the lock screen's on
+        every screen (a path or URL Plasma can read). A host can point it at
+        an image in its own directory instead when that image may be
+        redistributed (celebi).
+      '';
+    };
+
+    portraitWallpaper = mkOption {
+      type = types.nullOr types.str;
+      default = null;
+      example = lib.literalExpression ''"''${config.fleet.desktop.wallpaperDir}/portrait.png"'';
+      description = ''
+        Desktop wallpaper for screens taller than they are wide (rotated
+        monitors), picked per screen at every login (./theme.nix). null:
+        every screen gets `wallpaper`.
+      '';
     };
 
     launcherKeys = mkOption {

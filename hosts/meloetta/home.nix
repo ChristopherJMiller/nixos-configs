@@ -181,6 +181,8 @@ in
     # Glass Plasma desktop in Catppuccin teal (layout in ./plasma.nix), and
     # the apps themed to match: Firefox, Spotify, Element, Telegram, Discord.
     ./plasma.nix
+    # Locked screen, monitors off and dim case LEDs instead of sleeping.
+    ./idle.nix
     (import ../../common/desktop/app-themes.nix pkgs-unstable)
     (import ../../common/desktop/discord.nix pkgs-unstable)
   ];

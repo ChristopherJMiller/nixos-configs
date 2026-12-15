@@ -2,8 +2,15 @@
 # desktop (common/desktop), in Catppuccin Macchiato teal (fleet.theme.accent,
 # the Miku one): a top bar and an auto-hiding dock on the main 1440p screen,
 # one desktop (the screen is big enough not to need more), and vicinae on
-# Ctrl+Space. The wallpaper stays the local center.jpg, outside the repo.
-{ lib, pkgs, ... }:
+# Ctrl+Space. Wallpapers come from ~/Pictures/Wallpapers/current
+# (fleet.desktop.wallpaperDir): landscape.png on the main screen and the lock
+# screen, portrait.png on the rotated one.
+{
+  config,
+  lib,
+  pkgs,
+  ...
+}:
 
 let
   panels = import ../../common/desktop/panels.nix { inherit lib; };
@@ -86,8 +93,9 @@ in
   programs.vicinae.settings.providers.applications.preferences.launchPrefix = lib.getExe appUnit;
 
   fleet.desktop = {
-    # Local file, deliberately not copied into the (public) repo or store.
-    wallpaper = "/home/chris/Pictures/Wallpapers/center.jpg";
+    # wallpaper is the default, wallpaperDir/landscape.png. The left screen
+    # is rotated (1080x1920), so it gets its own.
+    portraitWallpaper = "${config.fleet.desktop.wallpaperDir}/portrait.png";
     # No bare Meta tap: with the swapped keys that's the left Ctrl.
     launcherKeys = [ "Ctrl+Space" ];
     # Set apart from Restart…/Shut Down…, since it takes devbox down until

@@ -26,6 +26,33 @@ Run `sudo nixos-rebuild switch --flake .#<host>` where `<host>` is the host name
 └── format.sh (run for nix formatting)
 ```
 
+# Wallpapers
+
+The repo is public, so wallpaper art stays out of it (and out of the store).
+Each host keeps its wallpapers in its home directory:
+
+```
+~/Pictures/Wallpapers/
+├── current/            what the config shows (fleet.desktop.wallpaperDir)
+│   ├── landscape.png   desktop on landscape screens, and the lock screen
+│   └── portrait.png    desktop on rotated screens (fleet.desktop.portraitWallpaper)
+└── <project>/          sources, edits and exports, one folder per wallpaper
+```
+
+The two files in `current/` are usually symlinks into a project folder, so
+switching wallpaper needs no rebuild: repoint the link, then log in again or
+run `~/.local/share/plasma-manager/run_all.sh`.
+
+```
+ln -sfn ../miku-psychic/final/base-1440p-teal.png ~/Pictures/Wallpapers/current/landscape.png
+```
+
+`fleet.desktop.wallpaper` defaults to `current/landscape.png`; a host can
+point it at an image in its own directory instead when that image may be
+redistributed (celebi). Hosts with a rotated screen set `portraitWallpaper`
+(meloetta). The SDDM login screen can't read `/home`; it uses
+`fleet.desktop.loginBackground` (store-copied) or its plain background.
+
 # Useful Alises
 
 - `nixr` maps to rebuilding NixOS using the flake

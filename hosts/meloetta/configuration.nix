@@ -427,6 +427,25 @@
     serviceConfig.OOMScoreAdjust = -900;
   };
 
+  # Never sleep: a suspended meloetta freezes the devbox guest and drops
+  # whoever is on it over tailscale (ssh, xrdp). Plasma's default power
+  # profile suspended it after ~15 idle minutes, even on AC (2026-12-14: six
+  # times in one day). With sleep disallowed here, logind reports it as
+  # unsupported, so PowerDevil's idle timer and the Sleep menu entries leave
+  # it alone too. What it does instead when idle (lock, monitors off, dim
+  # case LEDs) is ./idle.nix.
+  systemd.sleep.settings.Sleep = {
+    AllowSuspend = "no";
+    AllowHibernation = "no";
+    AllowHybridSleep = "no";
+    AllowSuspendThenHibernate = "no";
+  };
+
+  # OpenRGB's device rules, for ./idle.nix's case lights: the LED
+  # controller's hidraw node is the logged-in user's on purpose, not only
+  # by way of the VIA keyboard rule that happens to open every hidraw node.
+  services.udev.packages = [ pkgs.openrgb ];
+
   # This store is the devbox guest's read-only lower /nix/store, over
   # virtiofs. A file whose inode is swapped out from under the guest gives
   # it ESTALE on that path until it drops the cached entry. The nightly

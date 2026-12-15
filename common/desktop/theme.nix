@@ -156,7 +156,28 @@ in
   };
 
   programs.plasma = {
-    workspace.wallpaper = cfg.wallpaper;
+    # One wallpaper on every screen, unless the host has a portrait one: then
+    # the script below picks per screen.
+    workspace.wallpaper = lib.mkIf (cfg.portraitWallpaper == null) cfg.wallpaper;
+
+    # Each desktop gets the image for its screen's shape. By shape rather
+    # than plasma-manager's per-screen-number list, since screen numbers move
+    # when monitors are replugged or reprioritised; and at every login, so a
+    # new or rotated screen is picked up too.
+    startup.desktopScript.fleet_wallpapers = lib.mkIf (cfg.portraitWallpaper != null) {
+      priority = 1;
+      runAlways = true;
+      text = ''
+        const landscape = "file://${cfg.wallpaper}";
+        const portrait = "file://${cfg.portraitWallpaper}";
+        for (const desktop of desktops()) {
+          const screen = screenGeometry(desktop.screen);
+          desktop.wallpaperPlugin = "org.kde.image";
+          desktop.currentConfigGroup = ["Wallpaper", "org.kde.image", "General"];
+          desktop.writeConfig("Image", screen.height > screen.width ? portrait : landscape);
+        }
+      '';
+    };
 
     # Color scheme only (not the full look-and-feel package, which would reset
     # the host's panel layout). The Breeze Plasma style and window decorations
