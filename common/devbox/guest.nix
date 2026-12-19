@@ -34,6 +34,121 @@ let
   # the one copied into /home/dev/.gnupg. Signs every devbox commit.
   signingKey = "E9245FED84E0EC721C7B5C336BFB8037115ADE26";
   gpg = "${config.programs.gnupg.package}/bin/gpg";
+
+  # ---- Store GC guard (why: see "Store GC" below) ----------------------------
+  realNix = config.nix.package;
+  lowerStore = "/nix/.ro-store";
+  upperStore = "${config.microvm.writableStoreOverlay}/store";
+
+  # Written for whoever hits it, agents included: they read it and stop.
+  gcRefuse = pkgs.writeShellScript "devbox-gc-refuse" ''
+    cat >&2 <<EOF
+    devbox: '$1' is disabled in this VM, because it can take the VM down.
+
+    /nix/store here is an overlay on top of the host's whole store. Nix's
+    garbage collector deletes every path this VM's own database doesn't
+    root, host paths included, and each of those deletes leaves an overlay
+    whiteout that hides the path from the VM. On 2026-12-18 one GC run hid
+    the running system, and nothing new could start until the VM was killed.
+
+    To free space, run 'devbox-gc' (--dry-run to preview). It deletes only
+    dead paths that were built or fetched inside this VM. If the overlay is
+    still full, ask Chris to run 'devvm-reset-overlay' on the host.
+    Read-only queries still work: nix-store --gc --print-dead/--print-roots,
+    nix store gc --dry-run. Don't work around this check.
+    EOF
+    exit 1
+  '';
+
+  # hiPrio in systemPackages, so these shadow nix's own bin/ entries. Anything
+  # that isn't a store-deleting command execs the real binary unchanged.
+  nixGcGuard = pkgs.symlinkJoin {
+    name = "nix-gc-guard";
+    paths = [
+      (pkgs.writeShellScriptBin "nix-collect-garbage" ''
+        for a in "$@"; do
+          if [ "$a" = --dry-run ]; then exec ${realNix}/bin/nix-collect-garbage "$@"; fi
+        done
+        exec ${gcRefuse} nix-collect-garbage
+      '')
+      (pkgs.writeShellScriptBin "nix-store" ''
+        op="" query=""
+        for a in "$@"; do
+          case $a in
+            --gc | --delete | --optimise) op=$a ;;
+            --print-dead | --print-live | --print-roots) query=1 ;;
+          esac
+        done
+        if [ -n "$op" ] && [ -z "$query" ]; then exec ${gcRefuse} "nix-store $op"; fi
+        exec ${realNix}/bin/nix-store "$@"
+      '')
+      (pkgs.writeShellScriptBin "nix" ''
+        prev="" op="" dry=""
+        for a in "$@"; do
+          if [ "$a" = --dry-run ]; then dry=1; fi
+          if [ "$prev" = store ]; then
+            case $a in gc | delete | optimise) op="nix store $a" ;; esac
+          fi
+          prev=$a
+        done
+        if [ -n "$op" ] && [ -z "$dry" ]; then exec ${gcRefuse} "$op"; fi
+        exec ${realNix}/bin/nix "$@"
+      '')
+    ];
+  };
+
+  # The one store GC that is safe here: deletes dead paths that exist ONLY in
+  # the overlay's upper layer (built or fetched inside the VM). A dead path
+  # that is also in the host's store is skipped, since deleting it frees
+  # nothing and just writes a whiteout that hides it.
+  devboxGc = pkgs.writeShellApplication {
+    name = "devbox-gc";
+    runtimeInputs = [
+      pkgs.coreutils
+      pkgs.findutils
+    ];
+    text = ''
+      dry=""
+      case "''${1:-}" in
+        "") ;;
+        -n | --dry-run) dry=1 ;;
+        *)
+          echo "usage: devbox-gc [--dry-run]" >&2
+          exit 2
+          ;;
+      esac
+      upper=${upperStore}
+      lower=${lowerStore}
+      list=$(mktemp)
+      trap 'rm -f "$list"' EXIT
+
+      echo "devbox-gc: listing dead paths (walks the whole merged store, takes a few minutes)" >&2
+      ${realNix}/bin/nix-store --gc --print-dead |
+        while IFS= read -r p; do
+          name=''${p#/nix/store/}
+          [ -c "$upper/$name" ] && continue # whiteout: already hidden
+          { [ -e "$upper/$name" ] || [ -L "$upper/$name" ]; } || continue # host-only
+          { [ -e "$lower/$name" ] || [ -L "$lower/$name" ]; } && continue # on the host too
+          echo "$p"
+        done >"$list"
+      count=$(wc -l <"$list")
+
+      if [ -n "$dry" ]; then
+        cat "$list"
+        echo "devbox-gc: $count paths would be deleted" >&2
+        exit 0
+      fi
+      if [ "$count" -eq 0 ]; then
+        echo "devbox-gc: nothing to delete" >&2
+        exit 0
+      fi
+      echo "devbox-gc: deleting $count paths built inside the VM" >&2
+      df -h ${config.microvm.writableStoreOverlay} | tail -n 1
+      xargs -r -n 200 ${realNix}/bin/nix-store --delete <"$list" ||
+        echo "devbox-gc: some batches failed (a path came alive since the scan?); run it again" >&2
+      df -h ${config.microvm.writableStoreOverlay} | tail -n 1
+    '';
+  };
 in
 {
   imports = [
@@ -325,22 +440,90 @@ in
     "dev"
   ];
 
-  # NO garbage collection in the guest — no nix.gc timer, no min-free/max-free,
-  # and don't run `nix-collect-garbage` in here by hand either. /nix/store is
-  # an overlay whose LOWER layer is rowlett's entire store (virtiofs), and the
+  # ---- Store GC: blocked, with a safe replacement ---------------------------
+  # Nix's own GC must never run in the guest: no nix.gc timer, no
+  # min-free/max-free, no `nix-collect-garbage` by hand. /nix/store is an
+  # overlay whose LOWER layer is the host's entire store (virtiofs), and the
   # guest's plain local store can't tell the layers apart: GC walks every
-  # directory it can see, and "deleting" a host path writes an overlay
-  # whiteout into nix-overlay.img that hides it from the guest for good. Each
-  # 6-hourly run "freed" 10–110 GiB that were really host paths (whiteouts,
-  # not freed space). Any host path the guest didn't have rooted was hidden,
-  # including paths a LATER guest closure needs. On 2026-09-30 the guest DB
-  # didn't have the booted system registered ("skipping invalid root from
-  # /run/current-system"), so the 11:00 GC whited out 1358 of the booted
-  # closure's 1379 paths, systemd included. That is the "Failed to execute
-  # shutdown binary / Freezing execution" 10-min shutdown hang (ENOENT on
-  # every exec) first seen 2026-09-14/22. The overlay only holds a
-  # rebuildable cache of in-guest builds: when it fills, `devvm-reset-overlay`
-  # on the host wipes it.
+  # directory it can see and deletes whatever the guest DB doesn't root, and
+  # "deleting" a host path writes an overlay whiteout into nix-overlay.img
+  # that hides it from the guest. Runs "freed" 10–110 GiB that were really
+  # host paths (whiteouts, not freed space), including paths a LATER guest
+  # closure needs. And twice the guest DB didn't have the booted system as a
+  # valid root ("skipping invalid root from /run/current-system"), so GC hid
+  # the running system itself:
+  #  - 2026-09-30, 11:00: the 6-hourly GC (since removed) whited out 1358 of
+  #    the booted closure's 1379 paths, systemd included. That is the "Failed
+  #    to execute shutdown binary / Freezing execution" 10-min shutdown hang
+  #    first seen 2026-09-14/22.
+  #  - 2026-12-18, ~14:20: an agent ran `nix-store --gc` ("collect unrooted
+  #    paths") and hid 1693 of the booted closure's 1697 paths, glibc
+  #    included. Running processes carried on, but nothing new could exec:
+  #    sshd closed every connection before its banner, xrdp gave a white
+  #    screen, DNS lookups failed, and the VM ignored the ACPI power-off.
+  #    The next boot stopped in the initrd at "Failed to start Find NixOS
+  #    closure", with 53141 whiteouts in the overlay from agent-run GCs since
+  #    12-14.
+  # A comment wasn't enough, so three layers:
+  #  1) nixGcGuard (let block, hiPrio in systemPackages): nix-collect-garbage,
+  #     `nix-store --gc/--delete/--optimise` and `nix store gc/delete/optimise`
+  #     refuse with an explanation pointing at devbox-gc. Read-only queries
+  #     (--print-dead, --print-roots, --dry-run) still run. The real binaries
+  #     stay reachable by store path, so this stops mistakes, not bypasses.
+  #  2) devbox-gc: frees real space by deleting only dead paths that exist
+  #     only in the upper layer, never one that is also in the host's store.
+  #  3) devbox-store-heal (below): every boot, before /nix/store is mounted,
+  #     drops whiteouts and upper copies of host paths from the overlay, so
+  #     if a GC ever gets past 1), a restart brings the VM back.
+  # The overlay only holds a rebuildable cache of in-guest builds: when it
+  # fills, `devvm-reset-overlay` on the host wipes it.
+
+  # Store paths are immutable and named by hash, so a top-level entry in the
+  # upper layer never needs to hide or replace the host's copy: a whiteout
+  # there is always GC damage, and an upper copy of a host path is identical
+  # to it. Removing both is crash-safe: a half-removed upper directory merges
+  # with the complete lower one, and upper-only paths (in-guest builds) are
+  # never touched. The 2026-12-18 recovery removed 53141 whiteouts and 1290
+  # duplicate copies. Its count lands in the guest's journal:
+  # `journalctl -b -u devbox-store-heal`.
+  boot.initrd.systemd.services.devbox-store-heal = {
+    description = "Unhide host store paths in the /nix/store overlay";
+    wantedBy = [ "sysroot-nix-store.mount" ];
+    before = [ "sysroot-nix-store.mount" ];
+    unitConfig = {
+      DefaultDependencies = false;
+      RequiresMountsFor = "/sysroot${lowerStore} /sysroot${config.microvm.writableStoreOverlay}";
+    };
+    serviceConfig = {
+      Type = "oneshot";
+      TimeoutStartSec = "15min";
+    };
+    script = ''
+      upper=/sysroot${upperStore}
+      lower=/sysroot${lowerStore}
+      [ -d "$upper" ] || exit 0
+      shopt -s nullglob dotglob
+      whiteouts=0 copies=0 failed=0
+      # One entry failing to go (I/O error…) mustn't stop the rest: no set -e.
+      for e in "$upper"/*; do
+        name=''${e##*/}
+        if [ -c "$e" ]; then
+          if ${pkgs.coreutils}/bin/rm -f -- "$e"; then
+            whiteouts=$((whiteouts + 1))
+          else
+            failed=$((failed + 1))
+          fi
+        elif [ -e "$lower/$name" ] || [ -L "$lower/$name" ]; then
+          if ${pkgs.coreutils}/bin/rm -rf -- "$e"; then
+            copies=$((copies + 1))
+          else
+            failed=$((failed + 1))
+          fi
+        fi
+      done
+      echo "store overlay: removed $whiteouts whiteouts and $copies upper copies of host paths ($failed failed)"
+    '';
+  };
 
   # ---- In-guest networking -------------------------------------------------
   networking.useNetworkd = true;
@@ -569,6 +752,9 @@ in
 
   # ---- Tooling -------------------------------------------------------------
   environment.systemPackages = with pkgs; [
+    # store GC guard + its safe replacement (see "Store GC" above)
+    (lib.hiPrio nixGcGuard)
+    devboxGc
     # git + github (HTTPS auth via gh)
     git
     git-lfs
