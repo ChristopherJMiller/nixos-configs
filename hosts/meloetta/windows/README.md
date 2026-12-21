@@ -40,9 +40,10 @@ later. Booting NixOS from the F11 menu also ends any stay. Log:
 
 How: the firmware's own BootOrder and BootNext variables, set with
 `bcdedit /set {fwbootmgr} displayorder|bootsequence`, the same ones NixOS's
-"Restart to Windows" uses. The automatic part is a local Group Policy
-shutdown script (runs before every restart, Windows Update's included) and a
-startup task.
+"Restart to Windows" uses. The automatic part is a SYSTEM task that keeps
+the boot order matching the updates ahead of time (at startup, after updates
+install, and every 5 minutes): once a restart has begun, Windows starts
+nothing that could still change it.
 
 ## Reinstalling
 

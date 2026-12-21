@@ -9,7 +9,7 @@
     - the boot switch (boot-switch.ps1): installed in C:\ProgramData\meloetta,
       writable by administrators only, since SYSTEM runs it; `boot-switch` and
       `restart-to-nixos` on PATH; the Start menu's "Boot switch"; its sync
-      task and Group Policy shutdown script
+      task
     - lean.ps1: unwanted preinstalled apps, ads and suggestions, apps
       starting at login
     - apps.ps1: the few apps installed on top, Claude Code among them, and
@@ -64,20 +64,25 @@ if (($path -split ';') -notcontains $bin) {
 }
 
 Write-Host '== Boot switch: sync task'
-# At startup, and whenever Windows Update has installed something (its event
-# 19), so the boot order is right before any restart. The shutdown script
-# runs it too: only a task as SYSTEM may change the firmware's variables.
+# Keeps the boot order right ahead of any restart: once one has begun,
+# Windows starts no task that could still change it. So it runs at startup,
+# whenever an update has been installed (Windows Update's event 19) or a
+# package waits for a restart (servicing's event 4), and every 5 minutes for
+# whatever those miss (a quick check that does nothing if nothing waits).
 $events = New-CimInstance -ClientOnly -CimClass (Get-CimClass -Namespace Root/Microsoft/Windows/TaskScheduler -ClassName MSFT_TaskEventTrigger)
 $events.Enabled = $true
-$events.Subscription = '<QueryList><Query Id="0" Path="System"><Select Path="System">' +
-  "*[System[Provider[@Name='Microsoft-Windows-WindowsUpdateClient'] and EventID=19]]</Select></Query></QueryList>"
+$events.Subscription = '<QueryList><Query Id="0" Path="System">' +
+  "<Select Path=`"System`">*[System[Provider[@Name='Microsoft-Windows-WindowsUpdateClient'] and EventID=19]]</Select>" +
+  "<Select Path=`"Setup`">*[System[Provider[@Name='Microsoft-Windows-Servicing'] and EventID=4]]</Select>" +
+  '</Query></QueryList>'
+$every = New-ScheduledTaskTrigger -Once -At (Get-Date).Date -RepetitionInterval (New-TimeSpan -Minutes 5)
 $sync = @{
   TaskName  = 'Boot switch sync'
   TaskPath  = $taskPath
   Action    = New-ScheduledTaskAction -Execute $powershell -Argument "-NoProfile -ExecutionPolicy Bypass -File $switch sync"
-  Trigger   = @((New-ScheduledTaskTrigger -AtStartup), $events)
+  Trigger   = @((New-ScheduledTaskTrigger -AtStartup), $events, $every)
   Principal = New-ScheduledTaskPrincipal -UserId 'SYSTEM' -LogonType ServiceAccount -RunLevel Highest
-  Settings  = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -ExecutionTimeLimit (New-TimeSpan -Minutes 5) -MultipleInstances Queue
+  Settings  = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -ExecutionTimeLimit (New-TimeSpan -Minutes 2) -MultipleInstances Queue -Priority 7
   Description = 'While updates wait for a restart, restarts stay in Windows; once they have finished, they go to NixOS again (boot-switch.ps1).'
 }
 Register-ScheduledTask @sync -Force | Out-Null
@@ -106,41 +111,24 @@ $shortcut.IconLocation = "$(Join-Path $env:SystemRoot 'System32\shell32.dll'),27
 $shortcut.Description = 'Where meloetta restarts to: NixOS or Windows'
 $shortcut.Save()
 
-Write-Host '== Boot switch: shutdown script (local Group Policy)'
-# Runs as SYSTEM before every restart, Windows Update's included, while
-# Windows can still change the boot order. This file is apply.ps1's alone.
+Write-Host '== Boot switch: no shutdown script'
+# Earlier versions ran boot-switch from a local Group Policy shutdown script.
+# That can't work: once a restart has begun, Windows refuses to start the
+# task that may change the boot order (ERROR_SHUTDOWN_IN_PROGRESS), so the
+# sync task above keeps it right ahead of time instead. Remove the script.
 $gp = Join-Path $env:SystemRoot 'System32\GroupPolicy'
-$scripts = Join-Path $gp 'Machine\Scripts'
-New-Item -ItemType Directory -Force -Path (Join-Path $scripts 'Shutdown'), (Join-Path $scripts 'Startup') | Out-Null
-$ini = "`r`n[Shutdown]`r`n0CmdLine=$powershell`r`n0Parameters=-NoProfile -ExecutionPolicy Bypass -File $switch shutdown`r`n"
-[IO.File]::WriteAllText((Join-Path $scripts 'scripts.ini'), $ini, [Text.Encoding]::Unicode)
-
-# gpt.ini: name the Scripts extension (kept with any others, sorted) and bump
-# the computer half (low 16 bits) of Version so gpupdate reads it again.
-$gpt = Join-Path $gp 'gpt.ini'
-$cse = '[{42B5FAAE-6536-11D2-AE5A-0000F87571E3}{40B6664F-4972-11D1-A7CA-0000F87571E3}]'
-$lines = if (Test-Path $gpt) { @(Get-Content $gpt) } else { @('[General]') }
-$names = @()
-$version = 0
-foreach ($line in $lines) {
-  if ($line -match '^gPCMachineExtensionNames=(.*)$') { $names = @([regex]::Matches($matches[1], '\[[^\]]*\]') | ForEach-Object { $_.Value }) }
-  elseif ($line -match '^Version=(\d+)') { $version = [int64]$matches[1] }
+$ini = Join-Path $gp 'Machine\Scripts\scripts.ini'
+if ((Test-Path $ini) -and ([IO.File]::ReadAllText($ini) -match 'boot-switch')) {
+  Remove-Item $ini
+  # Bump gpt.ini's Version so gpupdate reads the scripts again.
+  $gpt = Join-Path $gp 'gpt.ini'
+  $text = [regex]::Replace([IO.File]::ReadAllText($gpt), '(?m)^Version=(\d+)', { param($m) 'Version=' + ([int64]$m.Groups[1].Value + 1) })
+  [IO.File]::WriteAllText($gpt, $text, [Text.Encoding]::ASCII)
+  Invoke-Native gpupdate.exe /target:computer /force
 }
-if ($names -notcontains $cse) { $names = @(@($names) + $cse | Sort-Object) }
-$out = @()
-$seen = @{}
-foreach ($line in $lines) {
-  if ($line -match '^gPCMachineExtensionNames=') { $out += "gPCMachineExtensionNames=$($names -join '')"; $seen.names = $true }
-  elseif ($line -match '^Version=') { $out += "Version=$($version + 1)"; $seen.version = $true }
-  else { $out += $line }
-}
-if (-not $seen.names) { $out += "gPCMachineExtensionNames=$($names -join '')" }
-if (-not $seen.version) { $out += "Version=$($version + 1)" }
-[IO.File]::WriteAllText($gpt, (($out -join "`r`n") + "`r`n"), [Text.Encoding]::ASCII)
-Invoke-Native gpupdate.exe /target:computer /force
-$registered = Get-ChildItem 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Group Policy\Scripts\Shutdown' -Recurse -ErrorAction SilentlyContinue |
-  Where-Object { $_.GetValue('Parameters') -like "*$switch shutdown*" }
-if (-not $registered) { throw 'gpupdate ran, but Windows has not registered the shutdown script' }
+$left = Get-ChildItem 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Group Policy\Scripts\Shutdown' -Recurse -ErrorAction SilentlyContinue |
+  Where-Object { $_.GetValue('Parameters') -like '*boot-switch*' }
+if ($left) { Write-Warning 'Windows still lists the old boot-switch shutdown script' }
 
 & (Join-Path $src 'lean.ps1')
 Write-Host '== Apps'

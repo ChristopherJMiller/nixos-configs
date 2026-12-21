@@ -68,14 +68,14 @@ in
     username = "dev";
   };
 
-  # rowlett host — XFCE session over xrdp (services.xrdp, port 3389), login
-  # `chris` with your normal account password. XFCE rather than Plasma because
-  # Plasma 6 cannot run a second session for a user already logged in locally
-  # (see hosts/rowlett/configuration.nix).
-  config.xdg.dataFile."remmina/rowlett.remmina" = rdpProfile {
-    name = "rowlett (host)";
+  # meloetta host — XFCE session over xrdp (services.xrdp, port 3389, tailnet
+  # only), login `chris` with your normal account password. XFCE rather than
+  # Plasma because Plasma 6 cannot run a second session for a user already
+  # logged in locally (see hosts/meloetta/configuration.nix).
+  config.xdg.dataFile."remmina/meloetta.remmina" = rdpProfile {
+    name = "meloetta (host)";
     group = "hosts";
-    server = "rowlett";
+    server = "meloetta";
     username = "chris";
   };
 

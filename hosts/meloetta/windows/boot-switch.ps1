@@ -23,9 +23,7 @@
                                 stay in Windows; once they've finished, they
                                 go to NixOS again ("Boot switch sync" task, as
                                 SYSTEM: at startup and after Windows Update
-                                installs something)
-    boot-switch shutdown        before every restart (local Group Policy
-                                shutdown script): runs that task and waits
+                                installs something, and every 5 minutes)
 
   Changing the firmware's boot variables needs an administrator: SSH sessions
   and the "Boot switch" task have one. ASCII only (Windows PowerShell 5.1
@@ -33,7 +31,7 @@
 #>
 param(
   [Parameter(Position = 0)]
-  [ValidateSet('status', 'stay', 'next', 'nixos', 'windows', 'gui', 'help', 'sync', 'startup', 'shutdown')]
+  [ValidateSet('status', 'stay', 'next', 'nixos', 'windows', 'gui', 'help', 'sync', 'startup')]
   [string]$Command = 'status',
   [Parameter(Position = 1)]
   [ValidateSet('on', 'off', 'nixos', 'windows', 'clear', '')]
@@ -42,7 +40,7 @@ param(
 $ErrorActionPreference = 'Stop'
 
 $linuxLabel = 'Linux Boot Manager'
-# Why restarts stay in Windows: 'manual' (stay on) or 'updates' (shutdown).
+# Why restarts stay in Windows: 'manual' (stay on) or 'updates' (sync).
 $stateKey = 'HKLM:\SOFTWARE\meloetta\BootSwitch'
 $logFile = Join-Path $env:ProgramData 'meloetta\boot-switch.log'
 
@@ -101,7 +99,7 @@ function Get-Reason {
 
 function Set-Reason([string]$reason) {
   if ($reason) {
-    if (-not (Test-Path $stateKey)) { New-Item -Path $stateKey -Force |bootsequence | Out-Null }
+    if (-not (Test-Path $stateKey)) { New-Item -Path $stateKey -Force | Out-Null }
     Set-ItemProperty -Path $stateKey -Name Stay -Value $reason
   } else {
     Remove-ItemProperty -Path $stateKey -Name Stay -ErrorAction SilentlyContinue
@@ -184,10 +182,13 @@ function Restart-Into([string]$target) {
 
 # Matches the boot order to the updates: while some wait for a restart,
 # restarts stay in Windows (they finish over one or more restarts); once
-# they're done, restarts go to NixOS again. Run by the "Boot switch sync"
-# task (SYSTEM): at startup, after Windows Update installs something, and
-# from the shutdown script.
+# they're done, restarts go to NixOS again. Run by the "Boot switch sync" task
+# (SYSTEM): at startup, after updates install, and every 5 minutes. It has to
+# be ahead of time: once a restart has begun, Windows starts no task (nor
+# shutdown script with the privilege) that could still change the boot order.
 function Invoke-Sync {
+  # The usual case, nothing waiting and no stay, needs no bcdedit.
+  if (-not (Get-Reason) -and -not (Test-UpdatesPending)) { return }
   $s = Get-BootState
   if ($s.Reason -and -not $s.StayInWindows) {
     # NixOS booted since (it puts itself first): that ends any stay.
@@ -204,26 +205,6 @@ function Invoke-Sync {
     Set-Reason 'updates'
     Write-Log 'updates waiting for a restart: staying in Windows until they finish'
   }
-}
-
-# Before every restart (local Group Policy shutdown script). Group Policy
-# runs scripts without the privilege the firmware's variables need ("A
-# required privilege is not held by the client"), so this hands over to the
-# sync task, which runs as SYSTEM with it, and waits: Windows doesn't restart
-# until the shutdown script has finished.
-function Invoke-AtShutdown {
-  $service = New-Object -ComObject Schedule.Service
-  $service.Connect()
-  $task = $service.GetFolder('\meloetta').GetTask('Boot switch sync')
-  $before = $task.LastRunTime
-  $task.Run($null) | Out-Null
-  $deadline = (Get-Date).AddSeconds(60)
-  do {
-    Start-Sleep -Milliseconds 250
-    $task = $service.GetFolder('\meloetta').GetTask('Boot switch sync')
-    # 2 queued, 4 running; until LastRunTime moves, it hasn't started yet.
-  } while (($task.State -in 2, 4 -or $task.LastRunTime -eq $before) -and (Get-Date) -lt $deadline)
-  Write-Log ('sync task finished (state {0}, result 0x{1:X})' -f $task.State, $task.LastTaskResult)
 }
 
 function Show-Gui {
@@ -336,7 +317,6 @@ try {
       $start = [Array]::FindIndex($lines, [Predicate[string]] { param($l) $l -like '    boot-switch `[status`]*' })
       for ($i = $start; $i -lt $lines.Count -and $lines[$i].Trim(); $i++) { $lines[$i].Substring(4) }
     }
-    'shutdown' { Invoke-AtShutdown }
     'sync' { Invoke-Sync }
     'startup' { Invoke-Sync }   # the old name, for tasks set up before
   }

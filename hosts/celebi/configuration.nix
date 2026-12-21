@@ -23,6 +23,9 @@
 
     # Webcam image defaults + on-demand enhanced virtual camera
     ./webcam.nix
+
+    # Canon PIXMA TS300 over USB: driver, queue, maintenance helper
+    ./printing.nix
   ];
 
   # Bootloader.
@@ -235,9 +238,6 @@
   };
   environment.variables.KWIN_DRM_PREFER_COLOR_DEPTH = "24";
 
-  # Enable CUPS to print documents.
-  services.printing.enable = true;
-
   services.flatpak.enable = true;
 
   # Chromium policies (/etc/chromium/policies/managed), covering every
@@ -304,7 +304,7 @@
   hardware.sane.enable = true;
   hardware.sane.extraBackends = [ pkgs.sane-airscan ];
 
-  # RDP clients for reaching the `devbox` microVM on rowlett over Tailscale.
+  # RDP clients for reaching the `devbox` microVM on meloetta over Tailscale.
   # freerdp = xfreerdp (scriptable CLI, full text+image clipboard); remmina =
   # GUI with saved connections. KRDC is already available via Plasma.
   environment.systemPackages = with pkgs; [

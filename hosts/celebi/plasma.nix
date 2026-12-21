@@ -14,7 +14,7 @@ let
   desktops = [
     "local"
     "devbox"
-    "rowlett"
+    "meloetta"
     "scratch"
   ];
 in
@@ -96,9 +96,9 @@ in
         tailnet = true;
       }
       {
-        name = "rowlett";
-        host = "rowlett";
-        profile = "rowlett.remmina";
+        name = "meloetta";
+        host = "meloetta";
+        profile = "meloetta.remmina";
         port = 3389;
         desktop = 3;
         icon = "computer";
@@ -163,14 +163,14 @@ in
         };
       }
       {
-        description = "Remmina: rowlett on its desktop";
+        description = "Remmina: meloetta on its desktop";
         match = {
           window-class = {
             value = "org.remmina.Remmina";
             type = "exact";
           };
           title = {
-            value = "rowlett";
+            value = "meloetta";
             type = "substring";
           };
         };
