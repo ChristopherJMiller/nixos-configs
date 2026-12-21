@@ -105,7 +105,8 @@ let
     name = "devbox-gc";
     runtimeInputs = [
       pkgs.coreutils
-      pkgs.findutils
+      pkgs.gnugrep
+      pkgs.gnused
     ];
     text = ''
       dry=""
@@ -120,7 +121,7 @@ let
       upper=${upperStore}
       lower=${lowerStore}
       list=$(mktemp)
-      trap 'rm -f "$list"' EXIT
+      trap 'rm -f "$list" "$list.next" "$list.keep"' EXIT
 
       echo "devbox-gc: listing dead paths (walks the whole merged store, takes a few minutes)" >&2
       ${realNix}/bin/nix-store --gc --print-dead |
@@ -144,8 +145,32 @@ let
       fi
       echo "devbox-gc: deleting $count paths built inside the VM" >&2
       df -h ${config.microvm.writableStoreOverlay} | tail -n 1
-      xargs -r -n 200 ${realNix}/bin/nix-store --delete <"$list" ||
-        echo "devbox-gc: some batches failed (a path came alive since the scan?); run it again" >&2
+      # One call with the whole list, never batches. Given explicit paths, Nix
+      # refuses any path with a referrer outside the call (or, under
+      # keep-derivations, a .drv whose output is outside it), and the first
+      # refusal aborts the call. The dead set is closed under referrers, so a
+      # single call goes through; 200-path batches failed every time
+      # (2026-12-21: 97 of 97 batches, nothing freed). A path that came alive
+      # since the scan is dropped with its closure, and the rest goes again.
+      while [ -s "$list" ]; do
+        if out=$(${realNix}/bin/nix --extra-experimental-features nix-command store delete --stdin <"$list" 2>&1); then
+          printf '%s\n' "$out" | tail -n 1 >&2
+          break
+        fi
+        alive=$(printf '%s\n' "$out" | sed -n "s/.*Cannot delete path '\([^']*\)' since it is still alive.*/\1/p" | head -n 1)
+        if [ -z "$alive" ]; then
+          printf '%s\n' "$out" >&2
+          echo "devbox-gc: the delete failed; run it again" >&2
+          break
+        fi
+        echo "devbox-gc: keeping $alive (alive since the scan) and its closure" >&2
+        ${realNix}/bin/nix-store --query --requisites "$alive" >"$list.keep"
+        grep -vxF -f "$list.keep" "$list" |
+          while IFS= read -r p; do
+            if [ -e "$p" ] || [ -L "$p" ]; then echo "$p"; fi
+          done >"$list.next" || true
+        mv "$list.next" "$list"
+      done
       df -h ${config.microvm.writableStoreOverlay} | tail -n 1
     '';
   };
