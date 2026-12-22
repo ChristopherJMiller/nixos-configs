@@ -270,6 +270,17 @@ in
     "org.vinegarhq.Vinegar"
   ];
 
+  # Geeqie under "photo" in vicinae, which matches Keywords and Categories but
+  # not GenericName ("Image Viewer"). Same desktop ID in XDG_DATA_HOME, so it
+  # shadows the package's entry (mime associations and translations kept)
+  # rather than adding a second one.
+  xdg.dataFile."applications/org.geeqie.Geeqie.desktop".source =
+    pkgs.runCommandLocal "geeqie-photo-keywords.desktop" { } ''
+      sed 's/^Keywords=/Keywords=Photo;Photos;Cull;Culling;SD Card;Camera;/' \
+        ${pkgs.geeqie}/share/applications/org.geeqie.Geeqie.desktop > $out
+      grep -q '^Keywords=Photo;' $out
+    '';
+
   # Desktop entry for Sober (Flatpak)
   xdg.desktopEntries.sober = {
     name = "Sober";
