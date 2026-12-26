@@ -27,6 +27,7 @@ let
       --verbose \
       --resilient \
       --recover \
+      --max-lock 5m \
       --conflict-resolve newer \
       --conflict-suffix sync-conflict-{DateOnly}- \
       --fix-case \
