@@ -2,7 +2,9 @@
 
 let
   syncDir = "$HOME/Fastmail";
-  remote = "fastmail";
+  # vendor=fastmail gives the remote dates and SHA-1s, so an edit that leaves a
+  # file's size unchanged (Calibre's metadata.db, say) is still noticed.
+  remote = "fastmail,vendor=fastmail";
   remotePath = "/";
   rcloneConfig = "$HOME/.config/rclone/rclone.conf";
 
@@ -13,27 +15,40 @@ let
 
     SYNC_DIR="${syncDir}"
     LOCK="/tmp/webdav-sync.lock"
+    STATE="$HOME/.cache/rclone/bisync-fastmail"
 
     # Prevent concurrent runs
     exec 200>"$LOCK"
     ${pkgs.flock}/bin/flock -n 200 || { echo "Sync already running, skipping"; exit 0; }
 
-    mkdir -p "$SYNC_DIR"
+    mkdir -p "$SYNC_DIR" "$STATE"
+
+    # The first run on a host has no history to compare with, so it merges both
+    # sides (newer wins, nothing is deleted). Later failures still need a manual
+    # --resync, as bisync intends.
+    FIRST_RUN=()
+    if [ ! -e "$STATE/initialized" ]; then
+      FIRST_RUN=(--resync --resync-mode newer)
+    fi
 
     echo "$(date): Starting bisync..."
     rclone bisync "${remote}:${remotePath}" "$SYNC_DIR" \
       --config "${rcloneConfig}" \
-      --size-only \
+      --workdir "$STATE" \
+      --compare size,modtime,checksum \
       --verbose \
       --resilient \
       --recover \
+      --max-lock 2m \
       --conflict-resolve newer \
       --conflict-suffix sync-conflict-{DateOnly}- \
       --fix-case \
+      "''${FIRST_RUN[@]}" \
       2>&1 || {
         echo "bisync failed — may need --resync, check logs"
         exit 1
       }
+    touch "$STATE/initialized"
     echo "$(date): Bisync complete"
   '';
 
@@ -82,7 +97,8 @@ in
     Service = {
       Type = "oneshot";
       ExecStart = "${syncScript}";
-      TimeoutStartSec = 300;
+      # Large uploads take a while, and killing bisync midway leaves its lock behind.
+      TimeoutStartSec = "2h";
       # Retry once on failure
       Restart = "on-failure";
       RestartSec = 30;

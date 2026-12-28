@@ -9,16 +9,16 @@
 
 buildNpmPackage rec {
   pname = "fastmail-mcp";
-  version = "1.7.1";
+  version = "1.17.3";
 
   src = fetchFromGitHub {
     owner = "ChristopherJMiller";
     repo = "fastmail-mcp";
-    rev = "27b72d7";
-    hash = "sha256-2J6IXKWdMT+zi/DHFjsY+6RvvUSuVfLjoAz4AG4mqfU=";
+    rev = "22942093184492d5c202af51152f9d170ea5de45";
+    hash = "sha256-JVR2UAZVeyxcEDyuDAKfiUecaBqx5x3ILXOyw3kRtHE=";
   };
 
-  npmDepsHash = "sha256-ePsmQRprbivPTAhD6AOtPLGlD8bOuMgC5OJ3J034fo4=";
+  npmDepsHash = "sha256-4ZP9QrAzFhXvGYj3YzdDYpYhcU0nA8+N3ruK07ehj4s=";
 
   nativeBuildInputs = [ makeWrapper ];
 
