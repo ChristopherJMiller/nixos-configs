@@ -555,6 +555,11 @@ in
   systemd.network.enable = true;
   systemd.network.networks."10-usernet" = {
     matchConfig.Type = "ether";
+    # Real NICs only: a veth is Type=ether too, and networkd would claim every
+    # docker veth and pull it off its bridge, so no bridge network (kind's
+    # included) is reachable. Kind=!* matches links with no kind, as NixOS's
+    # own 99-ethernet-default-dhcp does.
+    matchConfig.Kind = "!*";
     networkConfig.DHCP = "yes";
   };
   boot.kernelModules = [
